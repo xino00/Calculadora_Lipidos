@@ -41,9 +41,28 @@ export interface ClinicalInput {
   tolerance: 'full' | 'partial' | 'none';
   therapy: 'unknown' | 'statin' | 'statin-eze' | 'statin-eze-pcsk9' | 'other';
   pregnancy: boolean;
+  lactation: boolean;
   activeLiver: boolean;
   dialysis: boolean;
+  hiv: boolean;
+  cardiotoxicity: boolean;
+  historicalScoreModel: 'SCORE2' | 'SCORE2-OP' | null;
 }
+export type PendingCode =
+  | 'missing-age'
+  | 'invalid-age'
+  | 'invalid-input'
+  | 'incomplete-ckd'
+  | 'incomplete-diabetes'
+  | 'invalid-score-inputs'
+  | 'missing-score-inputs'
+  | 'needs-pretreatment-confirm'
+  | 'needs-manual-confirm'
+  | 'invalid-manual-score'
+  | 'judgement-age'
+  | 'judgement-ckd60'
+  | 'judgement-dm'
+  | 'other';
 export interface RiskResult {
   category: RiskCategory | null;
   original: RiskCategory | null;
@@ -52,8 +71,12 @@ export interface RiskResult {
   scoreEligible: boolean;
   model: 'SCORE2' | 'SCORE2-OP' | null;
   score: number | null;
+  scoreExact: number | null;
   error: string | null;
   manual: boolean;
+  pendingCode: PendingCode | null;
+  pendingStep: 'risk' | 'ldl' | null;
+  requiresJudgement: boolean;
 }
 export const EMPTY: ClinicalInput = {
   age: null, secondary: false, imaging: false, recurrentOrPolyvascular: false,
@@ -64,7 +87,8 @@ export const EMPTY: ClinicalInput = {
   score: null, region: 'low', scoreConfirmed: false, scorePretreatment: false,
   onTreatment: false, baseline: null, current: null, lpa: null, lpaUnit: 'mg/dL',
   modifier: false, reclassified: '', reclassificationReason: '', tolerance: 'full',
-  therapy: 'unknown', pregnancy: false, activeLiver: false, dialysis: false,
+  therapy: 'unknown', pregnancy: false, lactation: false, activeLiver: false, dialysis: false,
+  hiv: false, cardiotoxicity: false, historicalScoreModel: null,
 };
 export const RISK_LABEL: Record<RiskCategory, string> = {
   low: 'Bajo', moderate: 'Moderado', high: 'Alto', 'very-high': 'Muy alto',

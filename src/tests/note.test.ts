@@ -3,7 +3,7 @@ import { EMPTY, type ClinicalInput } from '../clinical/types';
 import { assessRisk } from '../clinical/risk';
 import { calculateTarget } from '../clinical/targets';
 import { DRUG_GROUPS } from '../clinical/drugs';
-import { BA_OPTION, EMPTY_NOTE, applyRegimen, EZE_OPTION, PCSK9_OPTIONS, STATIN_OPTIONS, buildNote, chosenDrugs, defaultAction, noteCautions } from '../clinical/note';
+import { BA_OPTION, EMPTY_NOTE, applyRegimen, EZE_OPTION, PCSK9_OPTIONS, STATIN_OPTIONS, buildNote, chosenDrugs, defaultAction, defaultControl, missingRegimenComponents, noteCautions } from '../clinical/note';
 
 const example: ClinicalInput = { ...EMPTY, age: 58, secondary: true, baseline: 160, onTreatment: true, current: 82, lpa: 72, therapy: 'statin' };
 const evaluate = (d: ClinicalInput) => {
@@ -39,7 +39,7 @@ describe('Nota para la historia: texto', () => {
       '[Caso ficticio]',
       'Riesgo CV: muy alto (prevención secundaria).',
       'LDL-c: 82 mg/dL (basal 160 mg/dL).',
-      'Objetivo: <55 mg/dL y ≥50 % del basal; no alcanzado (faltan 27 mg/dL).',
+      'Objetivo: <55 mg/dL y reducción ≥50 % desde el basal; no alcanzado (faltan 27 mg/dL).',
       'Lp(a): 72 mg/dL, elevada (modificador de riesgo).',
       'Tratamiento previo: estatina.',
       'Plan: se ajusta a atorvastatina 80 mg/24 h v.o. + ezetimiba 10 mg/24 h v.o.',
@@ -51,7 +51,7 @@ describe('Nota para la historia: texto', () => {
     const d = { ...example, tolerance: 'none' as const };
     expect(chosenDrugs({ ...EMPTY_NOTE, statin: 'atorva-80', eze: true }, d.tolerance).map(o => o.id)).toEqual(['eze-10']);
     const { risk, target } = evaluate(d);
-    expect(buildNote(d, risk, target, { ...EMPTY_NOTE, statin: 'atorva-80' })).toContain('Plan: sin fármaco hipolipemiante pautado.');
+    expect(buildNote(d, risk, target, { ...EMPTY_NOTE, statin: 'atorva-80' })).toContain('Plan: ajuste del tratamiento pendiente de concretar.');
   });
   it('acción por defecto: iniciar sin tratamiento, mantener si cumple, ajustar si no', () => {
     expect(defaultAction({ ...example, onTreatment: false }, null)).toBe('start');
@@ -76,5 +76,48 @@ describe('Nota para la historia: texto', () => {
     expect(applyRegimen(chosen, ['high', 'eze'])).toMatchObject({ statin: 'atorva-80', eze: true, ba: false, pcsk9: null });
     expect(applyRegimen(chosen, ['moderate'])).toMatchObject({ statin: null, eze: false });
     expect(applyRegimen(chosen, ['pcsk9', 'eze'])).toMatchObject({ statin: null, pcsk9: 'evolo-140', eze: true });
+  });
+  it('E01: embarazo, lactancia, hepatopatía activa y diálisis bloquean fármacos y se documentan en la nota', () => {
+    for (const key of ['pregnancy', 'lactation', 'activeLiver', 'dialysis'] as const) {
+      const d = { ...example, [key]: true };
+      const { risk, target } = evaluate(d);
+      const choices = { ...EMPTY_NOTE, statin: 'atorva-80', ba: true };
+      expect(chosenDrugs(choices, d)).toEqual([]);
+      const note = buildNote(d, risk, target, choices);
+      expect(note).toContain('Situación especial:');
+      expect(note).toContain('Plan: requiere valoración individual y revisión de fichas técnicas antes de pautar hipolipemiantes.');
+      expect(note).not.toContain('atorvastatina');
+      expect(note).not.toContain('bempedoico');
+      expect(note).not.toContain('Control:');
+    }
+  });
+  it('E02: una combinación incompleta en el nomograma se refleja como borrador pendiente', () => {
+    const { risk, target } = evaluate(example);
+    const partial = applyRegimen(EMPTY_NOTE, ['high', 'eze']);
+    expect(missingRegimenComponents(partial, 'high-eze', 'full')).toEqual(['high']);
+    const note = buildNote(example, risk, target, partial, false, 'high-eze');
+    expect(note).toContain('Plan (borrador incompleto): falta concretar estatina de alta intensidad; seleccionado: ezetimiba 10 mg/24 h v.o.');
+  });
+  it('E17: avisos contextuales de rosuvastatina con FGe <30/<60 y simvastatina 40 mg + bempedoico', () => {
+    const ckd24 = { tolerance: 'full' as const, ckd: true, egfr: 24 };
+    expect(noteCautions({ ...EMPTY_NOTE, statin: 'rosuva-10' }, ckd24).some(t => t.includes('<30 mL/min'))).toBe(true);
+    const ckd52 = { tolerance: 'full' as const, ckd: true, egfr: 52 };
+    expect(noteCautions({ ...EMPTY_NOTE, statin: 'rosuva-40' }, ckd52)[0]).toContain('Atención renal');
+    expect(noteCautions({ ...EMPTY_NOTE, statin: 'simva-40', ba: true }, 'full').some(t => t.includes('Interacción simvastatina 40 mg'))).toBe(true);
+  });
+  it('E21 y E22: control automático según acción y caso vacío sin plan definitivo', () => {
+    const metPatient = { ...example, current: 50 };
+    const evalMet = evaluate(metPatient);
+    expect(defaultControl(metPatient, evalMet.risk, evalMet.target, EMPTY_NOTE)).toBe(false);
+    expect(buildNote(metPatient, evalMet.risk, evalMet.target, EMPTY_NOTE)).not.toContain('Control:');
+    const emptyEval = evaluate(EMPTY);
+    const emptyNote = buildNote(EMPTY, emptyEval.risk, emptyEval.target, EMPTY_NOTE);
+    expect(emptyNote).toContain('Plan: pendiente de completar la valoración.');
+    expect(emptyNote).not.toContain('Control:');
+  });
+  it('B12: umbral estricto exacto en la nota', () => {
+    const boundaryPatient = { ...example, baseline: 200, current: 55 };
+    const { risk, target } = evaluate(boundaryPatient);
+    expect(buildNote(boundaryPatient, risk, target, EMPTY_NOTE)).toContain('en el umbral exacto; debe quedar por debajo');
   });
 });

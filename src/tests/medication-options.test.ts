@@ -18,7 +18,7 @@ describe('Opciones farmacológicas sin selección automática', () => {
     expect(selectedRegimen('none', 'high-eze')).toBeNull();
     expect(selectedRegimen('none', 'eze-ba')?.id).toBe('eze-ba');
   });
-  it.each(['pregnancy', 'activeLiver', 'dialysis'] as const)('no ofrece catálogo como tratamiento cuando %s bloquea la ruta', key => {
+  it.each(['pregnancy', 'lactation', 'activeLiver', 'dialysis'] as const)('no ofrece catálogo como tratamiento cuando %s bloquea la ruta', key => {
     expect(treatmentOptions(patient({ [key]: true }), calculateTarget('very-high', 160, 160)).groups).toEqual([]);
   });
   it('objetivo cumplido mantiene las opciones solo como consulta', () => {

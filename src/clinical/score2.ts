@@ -54,10 +54,24 @@ export function uncalibratedScore2(p: Omit<Score2Input, 'region'>): number {
     c.smokingAge * age * smoker + c.sbpAge * age * sbp + c.tcAge * age * tc + c.hdlAge * age * hdl;
   return 1 - Math.pow(c.s0, Math.exp(lp - c.meanLp));
 }
-/** 10-year risk of fatal and non-fatal CVD, in %, rounded to one decimal. Lipids in mg/dL, SBP in mmHg. */
-export function calculateScore2(p: Score2Input): number {
+/** 10-year risk of fatal and non-fatal CVD, in %, unrounded. Lipids in mg/dL, SBP in mmHg. */
+export function calculateScore2Exact(p: Score2Input): number {
   const uncalibrated = uncalibratedScore2(p);
   const [scale1, scale2] = SCALES[p.model][p.region][p.sex];
   const risk = 1 - Math.exp(-Math.exp(scale1 + scale2 * Math.log(-Math.log(1 - uncalibrated))));
-  return Math.round(risk * 1000) / 10;
+  return risk * 100;
+}
+/** 10-year risk of fatal and non-fatal CVD, in %, rounded to one decimal. Lipids in mg/dL, SBP in mmHg. */
+export function calculateScore2(p: Score2Input): number {
+  return Math.round(calculateScore2Exact(p) * 10) / 10;
+}
+/** Round SCORE2 to 1 decimal unless rounding crosses a 2/10/20 % cutoff, in which case keep 2 decimals without crossing. */
+export function displayScore2(exact: number): number {
+  const band = (v: number) => (v >= 20 ? 3 : v >= 10 ? 2 : v >= 2 ? 1 : 0);
+  const targetBand = band(exact);
+  const r1 = Math.round(exact * 10) / 10;
+  if (band(r1) === targetBand) return r1;
+  const r2 = Math.round(exact * 100) / 100;
+  if (band(r2) === targetBand) return r2;
+  return Math.floor(exact * 100) / 100;
 }

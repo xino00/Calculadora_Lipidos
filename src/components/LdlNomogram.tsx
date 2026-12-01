@@ -3,7 +3,7 @@ import type { ClinicalInput, RiskResult } from '../clinical/types';
 import { type TargetResult, calculateTarget, validLdl } from '../clinical/targets';
 import { availableRegimens, selectedRegimen, simulateRegimen, treatmentPlan, type RegimenId } from '../clinical/medications';
 import type { DrugGroupId } from '../clinical/drugs';
-import { format } from '../clinical/format';
+import { format, formatForThreshold } from '../clinical/format';
 import { DrugOptions } from './TreatmentAlgorithm';
 import { applyRegimen, chosenDrugs, type NoteChoices } from '../clinical/note';
 import { Notice, Source } from './ui';
@@ -20,7 +20,7 @@ export function LdlNomogram({ data: d, risk, target, selected, onSelect: setSele
   const baseline = validLdl(d.baseline) ? d.baseline : null;
   const currentRaw = d.onTreatment ? d.current : d.baseline;
   const current = validLdl(currentRaw) ? currentRaw : null;
-  const blocked = treatmentPlan(d, target).blocked;
+  const blocked = treatmentPlan(d, target, risk.category).blocked;
   const regimens = !blocked && baseline !== null ? availableRegimens(d.tolerance) : [];
   const chosen = regimens.length ? selectedRegimen(d.tolerance, selected) : null;
   const t = target.effectiveTarget;
@@ -43,42 +43,43 @@ export function LdlNomogram({ data: d, risk, target, selected, onSelect: setSele
         <b style={{ '--v': t } as Vars}>{target.operator}{format(t)}</b>
       </div>
       <div className="nomo-item nomo-patient">
-        <div className="nomo-track" role="img" aria-label={`Objetivo ${zone}. ${current !== null ? `LDL actual ${format(current)} mg/dL.` : 'LDL actual no introducido.'} ${baseline !== null && d.onTreatment ? `LDL basal ${format(baseline)} mg/dL.` : ''}`}>
+        <div className="nomo-track" role="img" aria-label={`Objetivo ${zone}. ${current !== null ? `LDL actual ${formatForThreshold(current, t)} mg/dL.` : 'LDL actual no introducido.'} ${baseline !== null && d.onTreatment ? `LDL basal ${format(baseline)} mg/dL.` : ''}`}>
           {baseline !== null && d.onTreatment && current !== null && <i className="nomo-link" style={{ '--a': Math.min(baseline, current), '--b': Math.max(baseline, current) } as Vars}/>}
           {baseline !== null && d.onTreatment && <i className="nomo-dot basal" style={{ '--v': baseline } as Vars}/>}
           {current !== null && <i className="nomo-dot actual" style={{ '--v': current } as Vars}/>}
         </div>
         <p className="nomo-label"><span>Paciente</span></p>
-        <p className="nomo-key">{baseline !== null && d.onTreatment && <>basal <b>{format(baseline)}</b> </>}{current !== null && <>actual <b>{format(current)}</b></>}</p>
+        <p className="nomo-key">{baseline !== null && d.onTreatment && <>basal <b>{format(baseline)}</b> </>}{current !== null && <>actual <b>{formatForThreshold(current, t)}</b></>}</p>
       </div>
       {regimens.length > 0 && <div className="nomo-cols" role="group" aria-label="Combinaciones: LDL-c estimado desde el basal">
         {regimens.map(r => {
           const sim = simulateRegimen(d.baseline, r.id)!;
           const ok = reaches(sim.ldl);
           const name = r.components.map(c => SHORT[c]).join(' + ');
-          return <button type="button" key={r.id} className={`nomo-item nomo-col ${ok ? 'reaches' : ''}`} aria-pressed={chosen?.id === r.id} onClick={() => { if (chosen?.id === r.id) { setSelected(null); return; } setSelected(r.id); onChoices(applyRegimen(choices, r.components)); }}
-            aria-label={`${r.name}: descenso medio ${r.reduction} %, LDL-c estimado ${format(sim.ldl)} mg/dL; ${ok ? 'alcanzaría' : 'no alcanzaría'} el objetivo.`} title={name}>
+          const simLabel = formatForThreshold(sim.ldl, t, 0, 1);
+          return <button type="button" key={r.id} className={`nomo-item nomo-col ${ok ? 'reaches' : ''}`} aria-pressed={chosen?.id === r.id} onClick={() => { if (chosen?.id === r.id) { setSelected(null); onChoices(applyRegimen(choices, [])); return; } setSelected(r.id); onChoices(applyRegimen(choices, r.components)); }}
+            aria-label={`${r.name}: descenso medio ${r.reduction} %, LDL-c estimado ${formatForThreshold(sim.ldl, t)} mg/dL; ${ok ? 'alcanzaría' : 'no alcanzaría'} el objetivo.`} title={name}>
             <span className="nomo-track" style={{ '--a': sim.ldl, '--b': baseline! } as Vars}>
               <i className="nomo-seg"/>
-              <span className="nomo-val">{format(sim.ldl, 0)}</span>
+              <span className="nomo-val">{simLabel}</span>
             </span>
             <span className="nomo-label">{r.components.map(c => <span key={c} data-group={c}>{TINY[c]}</span>)}<small className="nomo-pct">−{r.reduction} %</small></span>
-            <span className="nomo-key"><b>{format(sim.ldl, 0)}</b> −{r.reduction} %</span>
+            <span className="nomo-key"><b>{simLabel}</b> −{r.reduction} %</span>
           </button>;
         })}
       </div>}
     </div>
 
     {blocked ? <p className="empty-text">Simulador suspendido hasta completar la valoración aplicable.</p>
-      : baseline === null ? <p className="empty-text">Introduce un LDL basal conocido en «Datos del paciente» para comparar combinaciones.</p>
+      : baseline === null ? <p className="empty-text">Introduce un LDL basal conocido en «LDL y tratamiento» para comparar combinaciones.</p>
       : chosen && chosenSim ? <div className="nomo-detail">
           <p className="nomo-detail-line"><strong>{chosen.name}</strong></p>
-          <p className="nomo-detail-line">Descenso medio ≈{chosen.reduction} % desde el basal: LDL-c estimado <strong>{format(chosenSim.ldl)} mg/dL</strong>. <span className={reaches(chosenSim.ldl) ? 'ok' : 'no'}>{reaches(chosenSim.ldl) ? 'Alcanzaría el objetivo.' : 'No alcanzaría el objetivo.'}</span></p>
+          <p className="nomo-detail-line">Descenso medio ≈{chosen.reduction} % desde el basal: LDL-c estimado <strong>{formatForThreshold(chosenSim.ldl, t)} mg/dL</strong>. <span className={reaches(chosenSim.ldl) ? 'ok' : 'no'}>{reaches(chosenSim.ldl) ? 'Alcanzaría el objetivo.' : 'No alcanzaría el objetivo.'}</span></p>
           <p className="caption">Elige principio activo y dosis en cada ficha; pasan a la nota.</p>
           <DrugOptions groups={chosen.components} pick={{ choices, onChange: onChoices }}/>
-          <RxSummary choices={choices} tolerance={d.tolerance}/>
+          <RxSummary choices={choices} data={d}/>
         </div>
-      : <><p className="caption">Pulsa una combinación para elegir sus fármacos y dosis. Ninguna está seleccionada por defecto.</p>{chosenDrugs(choices, d.tolerance).length > 0 && <RxSummary choices={choices} tolerance={d.tolerance}/>}</>}
+      : <><p className="caption">Pulsa una combinación para elegir sus fármacos y dosis. Ninguna está seleccionada por defecto.</p>{chosenDrugs(choices, d).length > 0 && <RxSummary choices={choices} data={d}/>}</>}
 
     {regimens.length > 0 && <>
       <Notice>Estimaciones desde el <strong>LDL basal sin tratamiento</strong>: promedios de combinaciones de la figura 2. No se suman porcentajes, no predicen la respuesta a un principio activo o dosis concretos y no son descensos adicionales sobre el LDL actual.</Notice>
@@ -88,7 +89,7 @@ export function LdlNomogram({ data: d, risk, target, selected, onSelect: setSele
   </figure>;
 }
 
-function RxSummary({ choices, tolerance }: { choices: NoteChoices; tolerance: ClinicalInput['tolerance'] }) {
-  const rx = chosenDrugs(choices, tolerance);
+function RxSummary({ choices, data }: { choices: NoteChoices; data: ClinicalInput }) {
+  const rx = chosenDrugs(choices, data);
   return <p className="rx-summary" role="status">Pauta para la nota: {rx.length ? <strong>{rx.map(o => o.text).join(' + ')}</strong> : <span>elige principio activo y dosis en las fichas.</span>}</p>;
 }

@@ -18,6 +18,7 @@ export function calculateTarget(category: RiskCategory, baseline: number | null,
   const delta = knownCurrent ? Math.max(0, current - effectiveTarget) : null;
   return {
     absoluteTarget, needs50, effectiveTarget, operator, absoluteMet, reductionMet, overall,
+    atStrictBoundary: overall === 'not-met' && delta === 0,
     achievedReduction: knownBaseline && knownCurrent ? (1 - current / baseline) * 100 : null,
     requiredAbsolute: delta,
     requiredPercent: delta !== null && knownCurrent ? delta / current * 100 : null,

@@ -2,7 +2,7 @@
 
 Estado: comprobación técnica y revisión de reglas; **no validación clínica externa ni prospectiva**.
 
-Comprobación del 11/11/2026: **189 pruebas automatizadas superadas** y compilación TypeScript/Vite correcta. Se conservan las 181 pruebas anteriores y se añaden 8 comprobaciones de presentación de opciones farmacológicas.
+Comprobación tras correcciones de auditoría: **222 pruebas automatizadas superadas** y compilación TypeScript/Vite correcta (`clinical.test.ts`: 199, `note.test.ts`: 14, `medication-options.test.ts`: 9). Se conservan las pruebas anteriores y se añaden comprobaciones de seguridad en nota, SCA, VIH/cardiotoxicidad, precisión en umbrales y avisos contextuales.
 
 ## Comprobación de interfaz
 

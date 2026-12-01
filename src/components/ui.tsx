@@ -25,13 +25,23 @@ export function NumberField({ label, value, onChange, unit, hint, min = 0, max =
 }) {
   const id = useId();
   const [raw, setRaw] = useState(value === null ? '' : String(value));
+  const [focused, setFocused] = useState(false);
   useEffect(() => { if (value === null) setRaw(''); else if (Number.isFinite(value) && parseNumber(raw) !== value) setRaw(String(value)); }, [value, raw]);
   const parsed = parseNumber(raw);
-  const invalid = !!error || (parsed !== null && (!Number.isFinite(parsed) || parsed < min || parsed > max || (integer && !Number.isInteger(parsed))));
+  const partialDecimal = !integer && focused && /^\d+[.,]$/.test(raw.trim());
+  const invalid = !!error || (parsed !== null && !partialDecimal && (!Number.isFinite(parsed) || parsed < min || parsed > max || (integer && !Number.isInteger(parsed))));
+  const message = error || (invalid ? `Valor válido: ${min}–${max}${integer ? ', sin decimales' : ''}.` : hint);
   return <div className="field"><label htmlFor={id}>{label}</label><div className={`input-wrap ${invalid ? 'invalid' : ''}`}>
-    <input id={id} type="text" inputMode={integer ? 'numeric' : 'decimal'} value={raw} placeholder={placeholder} autoComplete="off" aria-invalid={invalid} aria-describedby={`${id}-hint`} onChange={e => { setRaw(e.target.value); onChange(parseNumber(e.target.value)); }} />
+    <input id={id} type="text" inputMode={integer ? 'numeric' : 'decimal'} value={raw} placeholder={placeholder} autoComplete="off" aria-invalid={invalid} aria-describedby={message ? `${id}-hint` : undefined}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      onChange={e => {
+        const next = e.target.value;
+        setRaw(next);
+        onChange(parseNumber(next));
+      }} />
     {unit && <span>{unit}</span>}
-  </div><small id={`${id}-hint`} className={invalid ? 'field-error' : ''}>{error || (invalid ? `Valor válido: ${min}–${max}${integer ? ', sin decimales' : ''}.` : hint)}</small></div>;
+  </div><small id={`${id}-hint`} className={invalid ? 'field-error' : ''}>{message}</small></div>;
 }
 export function Segmented<T extends string | boolean>({ label, value, options, onChange }: { label: string; value: T | null; options: Array<[T, string]>; onChange: (v: T) => void }) {
   return <fieldset className="field"><legend>{label}</legend><div className="segmented">{options.map(([option, text]) => <button type="button" key={String(option)} className={value === option ? 'selected' : ''} aria-pressed={value === option} onClick={() => onChange(option)}>{text}</button>)}</div></fieldset>;

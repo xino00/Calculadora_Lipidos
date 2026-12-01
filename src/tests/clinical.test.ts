@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { RANK, assessRisk, classifyScore, missingScoreInputs, pendingReason, scoreModel } from '../clinical/risk';
-import { MG_PER_MMOL, calculateScore2, uncalibratedScore2 } from '../clinical/score2';
+import { MG_PER_MMOL, calculateScore2, calculateScore2Exact, displayScore2, uncalibratedScore2 } from '../clinical/score2';
 import { EMPTY, type ClinicalInput, type RiskCategory } from '../clinical/types';
 import { calculateTarget } from '../clinical/targets';
 import { treatmentThreshold } from '../clinical/thresholds';
 import { interpretLpa } from '../clinical/lpa';
 import { REGIMENS, simulateRegimen, treatmentPlan } from '../clinical/medications';
-import { parseNumber } from '../clinical/format';
+import { formatForThreshold, parseNumber } from '../clinical/format';
 const patient = (overrides: Partial<ClinicalInput> = {}): ClinicalInput => ({ ...EMPTY, age: 55, scoreMode: 'manual', ...overrides });
 const calc = (overrides: Partial<ClinicalInput> = {}): ClinicalInput => ({ ...EMPTY, age: 50, scoreMode: 'calc', sex: 'male', smoker: true, sbp: 140, totalChol: 5.5 * MG_PER_MMOL, hdl: 1.3 * MG_PER_MMOL, ...overrides });
 
@@ -190,4 +190,82 @@ describe('Riesgo pendiente: siempre con motivo visible', () => {
   it('diabetes sin duración ni factores', () => expect(pendingReason(assessRisk(patient({ diabetes: 'type2' })))).toBe('Completa duración y factores de riesgo de la diabetes.'));
   it('fuera del rango de edad de SCORE2', () => expect(pendingReason(assessRisk(patient({ age: 35 })))).toMatch(/^SCORE2\/SCORE2-OP se aplican de 40 a 89/));
   it('con categoría no hay motivo pendiente', () => expect(pendingReason(assessRisk(patient({ secondary: true })))).toBeNull());
+});
+
+describe('Regresiones de auditoría clínica y validaciones límite', () => {
+  it('LDL basal fuera de rango (>1000 o Infinity) no clasifica como riesgo alto ni oculta SCORE2', () => {
+    for (const bad of [1500, Infinity, -5, 0]) {
+      const r = assessRisk(patient({ baseline: bad, score: 1, scoreConfirmed: true }));
+      expect(r.scoreEligible).toBe(true);
+      expect(r.category).toBe('low');
+    }
+  });
+  it('NaN en duración o factores de diabetes se considera dato incompleto', () => {
+    const r = assessRisk(patient({ diabetes: 'type2', diabetesDuration: NaN, diabetesRiskFactors: 0 }));
+    expect(r.category).toBeNull();
+    expect(r.pendingCode).toBe('incomplete-diabetes');
+  });
+  it('E11: DM2 con ≥1 factor mayor y duración desconocida clasifica al menos riesgo alto', () => {
+    const r = assessRisk(patient({ diabetes: 'type2', diabetesDuration: null, diabetesRiskFactors: 1 }));
+    expect(r.category).toBe('high');
+    expect(r.error).toBeNull();
+    expect(r.notices.some(n => n.includes('Duración de la diabetes no introducida'))).toBe(true);
+  });
+  it('E13: DM + ERC con FGe <45 añade aviso de daño grave de órgano (ESC Diabetes 2023)', () => {
+    const r = assessRisk(patient({ diabetes: 'type2', diabetesDuration: 12, diabetesRiskFactors: 0, ckd: true, egfr: 38 }));
+    expect(r.notices.some(n => n.includes('FGe <45'))).toBe(true);
+  });
+  it('E12: clasifica SCORE2 continuo antes de redondear y muestra 2 decimales si cruza umbral', () => {
+    expect(displayScore2(9.9808)).toBe(9.98);
+    expect(classifyScore(9.9808)).toBe('moderate');
+    expect(displayScore2(1.97)).toBe(1.97);
+    expect(displayScore2(5.91)).toBe(5.9);
+    const exact = calculateScore2Exact({ model: 'SCORE2', region: 'low', sex: 'male', age: 50, smoker: true, sbp: 140, totalChol: 5.5 * MG_PER_MMOL, hdl: 1.3 * MG_PER_MMOL });
+    expect(displayScore2(exact)).toBe(5.9);
+  });
+  it('E09: entrada manual histórica admite seleccionar modelo original SCORE2 en edad avanzada', () => {
+    const r = assessRisk(patient({ age: 74, onTreatment: true, scorePretreatment: true, scoreConfirmed: true, score: 12.1, historicalScoreModel: 'SCORE2' }));
+    expect(r.model).toBe('SCORE2');
+    expect(r.category).toBe('high');
+    expect(r.reasons[0]).toContain('SCORE2 oficial introducido: 12,1 %');
+  });
+  it('E08: cálculo con lípidos previos advierte sobre coherencia temporal de edad y PAS', () => {
+    const r = assessRisk(calc({ onTreatment: true, scorePretreatment: true }));
+    expect(r.notices.some(n => n.includes('misma valoración previa'))).toBe(true);
+  });
+  it('E04: SCA mantiene la orientación hospitalaria con intolerancia completa, LDL pendiente o en objetivo', () => {
+    const tMet = calculateTarget('very-high', 160, 50);
+    const pMet = treatmentPlan(patient({ secondary: true, acuteCoronary: true, onTreatment: true, baseline: 160, current: 50 }), tMet, 'very-high');
+    expect(pMet.steps[0]).toContain('SCA');
+    const pMissing = treatmentPlan(patient({ secondary: true, acuteCoronary: true, onTreatment: true, baseline: 160, current: null }), calculateTarget('very-high', 160, null), 'very-high');
+    expect(pMissing.blocked).toBe(true);
+    expect(pMissing.steps[0]).toContain('SCA');
+    const pIntol = treatmentPlan(patient({ secondary: true, acuteCoronary: true, tolerance: 'none', baseline: 160 }), calculateTarget('very-high', 160, 160), 'very-high');
+    expect(pIntol.steps[0]).toContain('SCA');
+  });
+  it('B11: paciente tratado sin basal con objetivo absoluto cumplido no propone escalado ciego', () => {
+    const t = calculateTarget('very-high', null, 50);
+    const p = treatmentPlan(patient({ onTreatment: true, baseline: null, current: 50 }), t, 'very-high');
+    expect(p.blocked).toBe(false);
+    expect(p.title).toContain('Objetivo absoluto cumplido');
+  });
+  it('E06 y E07: VIH ≥40 años y alto riesgo de cardiotoxicidad en prevención primaria', () => {
+    expect(treatmentThreshold('low', 80, false, { age: 42, hiv: true }).level).toBe('recommended');
+    expect(treatmentThreshold('low', 80, false, { age: 35, hiv: true }).level).toBe('lifestyle');
+    expect(treatmentThreshold('low', 80, false, { age: 50, cardiotoxicity: true }).level).toBe('consider');
+  });
+  it('E18: prevención secundaria con estatina + ezetimiba fuera de objetivo recomienda anti-PCSK9 (Clase I A)', () => {
+    const p = treatmentPlan(patient({ secondary: true, onTreatment: true, therapy: 'statin-eze', baseline: 160, current: 90 }), calculateTarget('very-high', 160, 90), 'very-high');
+    expect(p.steps.some(s => s.includes('Clase I A'))).toBe(true);
+  });
+  it('B12 y E23: detecta frontera estricta y preserva el lado del umbral al formatear', () => {
+    const tExact = calculateTarget('very-high', 200, 55);
+    expect(tExact.overall).toBe('not-met');
+    expect(tExact.atStrictBoundary).toBe(true);
+    expect(formatForThreshold(54.99, 55)).toBe('54,99');
+    expect(formatForThreshold(50.04, [30, 50])).toBe('50,04');
+    expect(formatForThreshold(105.04, [62, 105])).toBe('105,04');
+    expect(formatForThreshold(54.8, 55, 0, 1)).toBe('54,8');
+    expect(formatForThreshold(55.2, 55, 0, 1)).toBe('55,2');
+  });
 });

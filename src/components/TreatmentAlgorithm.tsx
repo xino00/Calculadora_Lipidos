@@ -14,8 +14,9 @@ export function TreatmentInputs({ data: d, update }: InputProps) {
       <div className="field"><label htmlFor="tolerance">Tolerancia a estatinas</label><select id="tolerance" value={d.tolerance} onChange={e => update({ tolerance: e.target.value as typeof d.tolerance })}><option value="full">Toleradas / sin intolerancia conocida</option><option value="partial">Intolerancia parcial</option><option value="none">Intolerancia completa confirmada</option></select></div>
       {d.onTreatment && <div className="field"><label htmlFor="therapy">Pauta actual</label><select id="therapy" value={d.therapy} onChange={e => update({ therapy: e.target.value as typeof d.therapy })}><option value="unknown">Por revisar</option><option value="statin">Estatina</option><option value="statin-eze">Estatina + ezetimiba</option><option value="statin-eze-pcsk9">Estatina + ezetimiba + alirocumab/evolocumab</option><option value="other">Otra pauta / combinación</option></select><small>Describe los grupos actuales; las dosis concretas se revisan con la medicación del paciente.</small></div>}
     </div>
-    <div className="subheading">Situaciones que requieren otra valoración</div>
-    <Check label="Embarazo o lactancia" checked={d.pregnancy} onChange={pregnancy => update({ pregnancy })}/>
+    <h3 className="subheading">Situaciones que requieren otra valoración</h3>
+    <Check label="Embarazo" checked={d.pregnancy} onChange={pregnancy => update({ pregnancy })}/>
+    <Check label="Lactancia" checked={d.lactation} onChange={lactation => update({ lactation })}/>
     <Check label="Hepatopatía activa" checked={d.activeLiver} onChange={activeLiver => update({ activeLiver })}/>
     <Check label="En tratamiento con diálisis" checked={d.dialysis} onChange={dialysis => update({ dialysis })}/>
     {d.tolerance === 'none' && d.onTreatment && ['statin', 'statin-eze', 'statin-eze-pcsk9'].includes(d.therapy) && <Notice tone="warning">La pauta marcada incluye estatina y la tolerancia indica intolerancia completa. Revisa estos datos antes de decidir.</Notice>}
@@ -51,9 +52,9 @@ export function DrugOptions({ groups, pick }: { groups: readonly DrugGroupId[]; 
 
 /** part='plan': indication and therapeutic route (Resultado). part='catalogue': every drug and dose for reference (Pauta). */
 export function TreatmentAlgorithm({ data: d, target, risk, part }: InputProps & { target: TargetResult | null; risk: RiskResult; part: 'plan' | 'catalogue' }) {
-  const indication = treatmentThreshold(risk.category, d.baseline, d.secondary);
-  const plan = treatmentPlan(d, target);
-  const options = treatmentOptions(d, target);
+  const indication = treatmentThreshold(risk.category, d.baseline, d.secondary, { age: d.age, hiv: d.hiv, cardiotoxicity: d.cardiotoxicity });
+  const plan = treatmentPlan(d, target, risk.category);
+  const options = treatmentOptions(d, target, risk.category);
   if (part === 'catalogue') return plan.blocked ? null : <section className="card compact"><details><summary>Catálogo completo de fármacos y dosis <span>Referencia</span></summary><div className="details-body">
     <Notice>{options.educationalOnly ? 'Opciones de consulta: no se propone iniciar ni intensificar tratamiento a partir de esta lista.' : 'Son opciones orientativas de adultos, no una pauta elegida ni dosis de inicio automáticas. Ajustar a la tolerancia, función renal/hepática e interacciones; revisar la ficha técnica.'}</Notice>
     <DrugOptions groups={options.groups}/>

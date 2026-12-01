@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { EMPTY, RISK_LABEL, REGION_LABEL, type ClinicalInput } from './clinical/types';
 import { SCORE2_LIMITS, assessRisk, pendingReason } from './clinical/risk';
-import { calculateTarget } from './clinical/targets';
-import { format } from './clinical/format';
+import { calculateTarget, validLdl } from './clinical/targets';
+import { format, formatForThreshold } from './clinical/format';
 import { interpretLpa } from './clinical/lpa';
 import { REVIEWED } from './clinical/references';
 import { RiskAssessment, RiskModifiers, ScoreInputs } from './components/RiskAssessment';
@@ -14,7 +14,7 @@ import { LdlNomogram } from './components/LdlNomogram';
 import { Icon, Notice } from './components/ui';
 import { SourcesContent } from './components/SourcesContent';
 import { NotePage } from './components/NotePage';
-import type { RegimenId } from './clinical/medications';
+import { hasSpecialBlock, selectedRegimen, specialBlockLabels, type RegimenId } from './clinical/medications';
 import { EMPTY_NOTE, buildNote, type NoteChoices } from './clinical/note';
 import './styles.css';
 
@@ -24,6 +24,12 @@ const ORDER: Screen[] = ['risk', 'ldl', 'results', 'treatment', 'note'];
 const LABEL: Record<Screen, string> = { risk: 'Riesgo', ldl: 'LDL y tratamiento', results: 'Resultado', treatment: 'Pauta', note: 'Nota' };
 const TITLE: Record<Screen, string> = { risk: 'Riesgo cardiovascular', ldl: 'LDL-c y tratamiento actual', results: 'Resultado', treatment: 'Elegir pauta', note: 'Nota para la historia' };
 const isData = (s: Screen) => s === 'risk' || s === 'ldl';
+const RISK_CHANGED_KEYS = new Set<keyof ClinicalInput>([
+  'age', 'secondary', 'diabetes', 'diabetesDuration', 'diabetesRiskFactors', 'organDamage', 'earlyType1',
+  'ckd', 'egfr', 'familial', 'imaging', 'severeRiskFactor', 'baseline', 'score', 'region', 'scoreMode',
+  'sex', 'smoker', 'sbp', 'totalChol', 'hdl', 'lpa', 'lpaUnit', 'modifier', 'onTreatment',
+  'scoreConfirmed', 'scorePretreatment', 'historicalScoreModel', 'hiv', 'cardiotoxicity',
+]);
 
 export default function App() {
   const [data, setData] = useState<ClinicalInput>({ ...EMPTY });
@@ -39,16 +45,59 @@ export default function App() {
   const sourcesDialog = useRef<HTMLDialogElement>(null);
   const screenHeading = useRef<HTMLHeadingElement>(null);
   const pendingFocus = useRef<HTMLElement | null>(null);
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    document.title = `${LABEL[screen]} · Diana LDL`;
+  }, [screen]);
+
   useEffect(() => {
     const el = pendingFocus.current; pendingFocus.current = null;
     if (el) { el.focus(); el.scrollIntoView({ block: 'center', behavior: 'instant' }); return; }
+    if (!mounted.current) { mounted.current = true; return; }
     screenHeading.current?.focus(); window.scrollTo({ top: 0, behavior: 'instant' });
   }, [screen, caseId]);
+
+  useEffect(() => {
+    if ('closedBy' in HTMLDialogElement.prototype) return;
+    const dialogs = [dialog.current, sourcesDialog.current].filter((el): el is HTMLDialogElement => !!el);
+    const onClick = (e: MouseEvent) => {
+      const target = e.currentTarget as HTMLDialogElement;
+      if (e.target !== target) return;
+      const rect = target.getBoundingClientRect();
+      const inside = rect.top <= e.clientY && e.clientY <= rect.bottom && rect.left <= e.clientX && e.clientX <= rect.right;
+      if (!inside) target.close();
+    };
+    dialogs.forEach(d => d.addEventListener('click', onClick));
+    return () => dialogs.forEach(d => d.removeEventListener('click', onClick));
+  }, []);
+
   const update = (patch: Partial<ClinicalInput>) => {
-    const riskChanged = ['age','secondary','diabetes','diabetesDuration','diabetesRiskFactors','organDamage','earlyType1','ckd','egfr','familial','imaging','severeRiskFactor','baseline','score','region','scoreMode','sex','smoker','sbp','totalChol','hdl'].some(k => k in patch);
-    setData(old => ({ ...old, ...(riskChanged ? { reclassified: '' as const, reclassificationReason: '' } : {}), ...patch }));
+    const riskChanged = (Object.keys(patch) as Array<keyof ClinicalInput>).some(k => RISK_CHANGED_KEYS.has(k));
+    setData(old => {
+      const next = { ...old, ...(riskChanged ? { reclassified: '' as const, reclassificationReason: '' } : {}), ...patch };
+      const hadCalcSevere = old.scoreMode === 'calc' && (
+        (old.sbp !== null && Number.isFinite(old.sbp) && old.sbp >= 180 && old.sbp <= SCORE2_LIMITS.sbp[1]) ||
+        (old.totalChol !== null && Number.isFinite(old.totalChol) && old.totalChol > 310 && old.totalChol <= SCORE2_LIMITS.totalChol[1])
+      );
+      const switchedAwayFromCalc = (patch.scoreMode === 'manual') ||
+        Boolean(patch.secondary || patch.imaging || patch.ckd || (patch.diabetes && patch.diabetes !== 'no') || (patch.familial && patch.familial !== 'no'));
+      if (hadCalcSevere && switchedAwayFromCalc && patch.severeRiskFactor === undefined && !next.severeRiskFactor) {
+        next.severeRiskFactor = true;
+      }
+      return next;
+    });
+    if ('tolerance' in patch && patch.tolerance === 'none') {
+      setNote(n => ({ ...n, statin: null }));
+      setRegimen(r => (r && !selectedRegimen('none', r) ? null : r));
+    }
+    if (patch.pregnancy || patch.lactation || patch.activeLiver || patch.dialysis) {
+      setRegimen(null);
+      setNote(n => ({ ...n, statin: null, eze: false, ba: false, pcsk9: null }));
+    }
     setCopyStatus('');
   };
+
   const assessed = assessRisk(data);
   const errors = useMemo(() => {
     const list: string[] = [];
@@ -68,26 +117,35 @@ export default function App() {
     check('la Lp(a)', data.lpa, 0, data.lpaUnit === 'mg/dL' ? 500 : 1500);
     return list;
   }, [data, assessed.scoreEligible]);
-  const risk = errors.length ? { ...assessed, category: null, error: 'Corrige los valores no válidos antes de interpretar resultados.' } : assessed;
+
+  const risk = errors.length ? { ...assessed, category: null, error: 'Corrige los valores no válidos antes de interpretar resultados.', pendingCode: 'invalid-input' as const, pendingStep: 'risk' as const, requiresJudgement: false } : assessed;
   const target = risk.category ? calculateTarget(risk.category, data.baseline, data.onTreatment ? data.current : data.baseline, data.secondary && data.recurrentOrPolyvascular && data.consider40) : null;
   const lpa = interpretLpa(data.lpa, data.lpaUnit);
+  const specialLabels = specialBlockLabels(data);
+  const currentLdl = data.onTreatment ? data.current : data.baseline;
+  const currentLdlFmt = formatForThreshold(currentLdl, target?.effectiveTarget ?? null);
   const summary = [
     `DIANA LDL | Marco ESC/EAS 2025 | Prototipo independiente, pendiente de validación clínica externa.`,
     example ? 'CASO DE EJEMPLO — DATOS FICTICIOS' : '',
     `Edad: ${format(data.age, 0)} años. Prevención ${data.secondary ? 'secundaria' : 'primaria'}.`,
     `Riesgo: ${risk.category ? RISK_LABEL[risk.category] : 'sin determinar'}${risk.manual ? ' (indicado por el profesional)' : ''}.`,
     ...risk.reasons,
-    risk.score !== null ? `${risk.model}: ${format(risk.score)} %. Región: ${REGION_LABEL[data.region]}. ${data.scoreMode === 'calc' ? `Calculado en la aplicación: ${data.sex === 'male' ? 'varón' : 'mujer'}, tabaquismo actual ${data.smoker ? 'sí' : 'no'}, PAS ${format(data.sbp, 0)} mmHg, CT ${format(data.totalChol)} mg/dL, HDL-c ${format(data.hdl)} mg/dL${data.onTreatment ? ' (lípidos previos al tratamiento)' : ''}.` : `Resultado externo${data.onTreatment ? ', previo al tratamiento' : ''}.`}` : '',
-    `LDL basal: ${format(data.baseline)} mg/dL. LDL actual: ${format(data.onTreatment ? data.current : data.baseline)} mg/dL.`,
-    target ? `Objetivo: <${target.absoluteTarget} mg/dL${target.needs50 ? ' y ≥50 % de reducción desde el basal' : ''}${target.absoluteTarget === 40 ? ' (opcional, IIb)' : ''}.` : '',
+    risk.score !== null ? `${risk.model}: ${format(risk.score, 2)} %. Región: ${REGION_LABEL[data.region]}. ${data.scoreMode === 'calc' ? `Calculado en la aplicación: ${data.sex === 'male' ? 'varón' : 'mujer'}, tabaquismo actual ${data.smoker ? 'sí' : 'no'}, PAS ${format(data.sbp, 0)} mmHg, CT ${format(data.totalChol)} mg/dL, HDL-c ${format(data.hdl)} mg/dL${data.onTreatment ? ' (lípidos previos al tratamiento)' : ''}.` : `Resultado externo${data.onTreatment ? ', previo al tratamiento' : ''}.`}` : '',
+    hasSpecialBlock(data) ? `Situaciones especiales activas: ${specialLabels.join(', ')} (algoritmo farmacológico suspendido).` : '',
+    data.hiv ? 'Infección por VIH documentada.' : '',
+    data.cardiotoxicity ? 'Alto riesgo de cardiotoxicidad por quimioterapia documentado.' : '',
+    `LDL basal: ${validLdl(data.baseline) ? `${format(data.baseline)} mg/dL` : '—'}. LDL actual: ${currentLdl !== null ? `${currentLdlFmt} mg/dL` : '—'}.`,
+    target ? `Objetivo: <${target.absoluteTarget} mg/dL${target.needs50 ? ' y reducción ≥50 % desde el basal' : ''}${target.absoluteTarget === 40 ? ' (opcional, IIb)' : ''}.` : '',
     target ? `Estado: ${target.overall === 'met' ? 'objetivo completo alcanzado' : target.overall === 'not-met' ? 'objetivo no alcanzado' : 'objetivo sin verificar'}. ${target.baselineUnknown ? 'Basal desconocido: el criterio ≥50 % no puede comprobarse.' : ''}` : '',
-    target ? `Descenso adicional hasta el umbral: ${format(target.requiredAbsolute)} mg/dL (${format(target.requiredPercent)} % del actual). Respetar desigualdad estricta cuando aplica.` : '',
-    data.lpa !== null ? `Lp(a): ${format(data.lpa)} ${data.lpaUnit}. ${lpa.title}. Sin conversión ni reclasificación automática.` : 'Lp(a): no introducida.',
+    target ? target.atStrictBoundary
+      ? `En el umbral exacto (${format(target.effectiveTarget)} mg/dL): debe quedar por debajo de <${format(target.effectiveTarget)} mg/dL.`
+      : `Descenso adicional hasta el umbral: ${format(target.requiredAbsolute)} mg/dL (${format(target.requiredPercent)} % del actual). Respetar desigualdad estricta cuando aplica.` : '',
+    data.lpa !== null ? `Lp(a): ${formatForThreshold(data.lpa, data.lpaUnit === 'mg/dL' ? [30, 50] : [62, 105])} ${data.lpaUnit}. ${lpa.title}. Sin conversión ni reclasificación automática.` : 'Lp(a): no introducida.',
     data.modifier ? 'Otros modificadores de riesgo presentes: requieren valoración clínica.' : '',
     ...errors, ...risk.notices,
     `Fuentes: https://doi.org/10.1093/eurheartj/ehaf190 · Revisión de fuentes: ${REVIEWED}.`,
   ].filter(Boolean).join('\n');
-  const noteText = buildNote(data, risk, target, note, example);
+  const noteText = buildNote(data, risk, target, note, example, regimen);
 
   function clearNote() { setRegimen(null); setNote({ ...EMPTY_NOTE }); setNoteStatus(''); }
   function reset() {
@@ -107,16 +165,20 @@ export default function App() {
   function dataValid() {
     setAttempted(true);
     const invalid = document.querySelector<HTMLElement>('#patient-inputs [aria-invalid="true"]');
-    const target = invalid ?? (errors.length ? document.getElementById('input-errors') : null);
-    if (!target) return true;
-    let parent = target.parentElement;
+    const targetEl = invalid ?? (errors.length ? document.getElementById('input-errors') : null);
+    if (!targetEl) return true;
+    let parent = targetEl.parentElement;
     while (parent) { if (parent instanceof HTMLDetailsElement) parent.open = true; parent = parent.parentElement; }
-    const step = (target.closest('[data-step]')?.getAttribute('data-step') as Screen | null) ?? screen;
-    if (step === screen) { target.focus(); target.scrollIntoView({ block: 'center', behavior: 'instant' }); }
-    else { pendingFocus.current = target; setScreen(step); }
+    const step = (targetEl.closest('[data-step]')?.getAttribute('data-step') as Screen | null) ?? screen;
+    if (step === screen) { targetEl.focus(); targetEl.scrollIntoView({ block: 'center', behavior: 'instant' }); }
+    else { pendingFocus.current = targetEl; setScreen(step); }
     return false;
   }
   function showSummary() { setCopyStatus(''); dialog.current?.showModal(); }
+  function openSources() {
+    if (sourcesDialog.current) sourcesDialog.current.scrollTop = 0;
+    sourcesDialog.current?.showModal();
+  }
   async function copyNote() {
     try { await navigator.clipboard.writeText(noteText); setNoteStatus('Nota copiada. Ya puedes pegarla en la historia.'); }
     catch { document.querySelector<HTMLTextAreaElement>('.note-out textarea')?.select(); setNoteStatus('Selecciona el texto y cópialo manualmente.'); }
@@ -124,20 +186,23 @@ export default function App() {
   const index = ORDER.indexOf(screen);
   const prev = ORDER[index - 1];
   const next = ORDER[index + 1];
+  const closedByProp = { closedby: 'any' } as Record<string, string>;
 
   return <div className="app-shell consultation">
     <a className="skip-link" href="#main">Saltar al contenido</a>
     <div className="workspace">
-      <header className="topbar"><a className="brand" href="#main" onClick={() => setScreen('risk')}><span className="brand-mark"><Icon name="target" size={23}/></span><span>Diana<small>LDL</small></span></a><div className="header-actions"><button className="text-button" onClick={() => sourcesDialog.current?.showModal()}>Fuentes y método</button><button className="reset-button" onClick={reset}><Icon name="reset" size={16}/>Nuevo caso</button></div></header>
+      <header className="topbar"><button type="button" className="brand" onClick={() => setScreen('risk')}><span className="brand-mark"><Icon name="target" size={23}/></span><span>Diana<small>LDL</small></span></button><div className="header-actions"><button type="button" className="text-button" onClick={openSources}>Fuentes y método</button><button type="button" className="reset-button" onClick={reset}><Icon name="reset" size={16}/>Nuevo caso</button></div></header>
       <main id="main">
         {screen === 'risk' ? <>
-          <div className="page-heading"><div><h1>Diana LDL</h1><p>Apunta al objetivo de LDL-c de cada paciente: riesgo, objetivo y pauta en cinco pasos, con la nota lista para la historia.</p></div><button className="example-button" onClick={loadExample}>{example ? 'Recargar ejemplo' : 'Explorar un ejemplo'}</button></div>
+          <div className="page-heading"><div><h1>Diana LDL</h1><p>Apunta al objetivo de LDL-c de cada paciente: riesgo, objetivo y pauta en cinco pasos, con la nota lista para la historia.</p></div><button type="button" className="example-button" onClick={loadExample}>{example ? 'Recargar ejemplo' : 'Explorar un ejemplo'}</button></div>
           <div className="trace-head"><dl><div><dt>Marco</dt><dd>ESC/EAS 2025</dd></div><div><dt>Estado</dt><dd><strong>Prototipo pendiente de validación clínica externa</strong>, herramienta independiente</dd></div><div><dt>Datos</dt><dd>Solo en memoria; se borran al recargar</dd></div></dl>{example && <b className="example-badge">Caso ficticio</b>}</div>
         </> : <p className="mini-head">Prototipo pendiente de validación clínica externa. Marco ESC/EAS 2025.{example && <b className="example-badge">Caso ficticio</b>}</p>}
         <nav className="workflow-nav" aria-label="Pasos de la consulta">
-          {ORDER.map((s, n) => <button key={s} aria-current={screen === s ? 'step' : undefined} aria-label={`Paso ${n + 1}: ${LABEL[s]}`} className={screen === s ? 'active' : ''} onClick={() => goTo(s)}><span>{n + 1}</span><em>{LABEL[s]}</em></button>)}
+          {ORDER.map((s, n) => <button type="button" key={s} aria-current={screen === s ? 'step' : undefined} aria-label={`Paso ${n + 1}: ${LABEL[s]}`} className={screen === s ? 'active' : ''} onClick={() => goTo(s)}><span>{n + 1}</span><em>{LABEL[s]}</em></button>)}
         </nav>
-        <h2 className="sr-only" ref={screenHeading} tabIndex={-1}>{TITLE[screen]}</h2>
+        {screen === 'risk'
+          ? <h2 className="sr-only" ref={screenHeading} tabIndex={-1}>{TITLE[screen]}</h2>
+          : <h1 className="sr-only" ref={screenHeading} tabIndex={-1}>{TITLE[screen]}</h1>}
 
         <section id="patient-inputs" hidden={!isData(screen)} key={caseId} aria-label="Datos del paciente">
           {errors.length > 0 && <div id="input-errors" tabIndex={-1}><Notice tone="warning"><strong>Revisa los datos</strong><ul>{errors.map(e => <li key={e}>{e}</li>)}</ul></Notice></div>}
@@ -147,7 +212,7 @@ export default function App() {
         </section>
 
         {screen === 'results' && <section className="result-page" aria-label="Resultado">
-          <ResultsPanel data={data} risk={risk} target={target} onSummary={showSummary} update={update} onEdit={reason => setScreen(/tratamiento/i.test(reason) ? 'ldl' : 'risk')}/>
+          <ResultsPanel data={data} risk={risk} target={target} onSummary={showSummary} update={update} onEdit={() => setScreen(risk.pendingStep ?? 'risk')}/>
           {risk.error && <Notice tone="warning">{risk.error}</Notice>}
           <TreatmentAlgorithm data={data} update={update} risk={risk} target={target} part="plan"/>
           <TargetDetails target={target}/>
@@ -162,19 +227,19 @@ export default function App() {
         </section>}
 
         {screen === 'note' && <section className="result-page" aria-label="Nota para la historia">
-          <NotePage data={data} risk={risk} target={target} choices={note} onChange={changeNote} regimen={regimen} example={example} onCopy={copyNote} status={noteStatus}/>
+          <NotePage data={data} risk={risk} target={target} choices={note} onChange={changeNote} regimen={regimen} noteText={noteText} onCopy={copyNote} status={noteStatus}/>
         </section>}
 
         <div className="input-actions step-bar">
-          {prev && <button className="reset-button" onClick={() => setScreen(prev)}>Anterior<span className="step-bar-name">: {LABEL[prev]}</span></button>}
+          {prev && <button type="button" className="reset-button" onClick={() => setScreen(prev)}>Anterior<span className="step-bar-name">: {LABEL[prev]}</span></button>}
           {isData(screen) && <p className={`risk-live ${risk.category ? `risk-${risk.category}` : 'risk-pending'}`} role="status">{risk.category ? <>Riesgo: <b>{RISK_LABEL[risk.category].toLowerCase()}</b></> : <>Riesgo pendiente: {pendingReason(risk)}</>}</p>}
-          {next ? <button className="primary-button" onClick={() => goTo(next)}>Siguiente: {LABEL[next]}</button>
-            : <button className="primary-button" onClick={copyNote}><Icon name="copy" size={18}/>Copiar nota</button>}
+          {next ? <button type="button" className="primary-button" onClick={() => goTo(next)}>Siguiente: {LABEL[next]}</button>
+            : <button type="button" className="primary-button" onClick={copyNote}><Icon name="copy" size={18}/>Copiar nota</button>}
         </div>
-        <footer><span>Marco ESC/EAS 2025</span><button onClick={() => sourcesDialog.current?.showModal()}>Fuentes y método</button><span>Reglas revisadas el {REVIEWED}</span></footer>
+        <footer><span>Marco ESC/EAS 2025</span><button type="button" onClick={openSources}>Fuentes y método</button><span>Reglas revisadas el {REVIEWED}</span></footer>
       </main>
     </div>
-    <dialog className="sources-dialog" ref={sourcesDialog} aria-labelledby="sources-title"><button className="close-button sources-close" aria-label="Cerrar fuentes" onClick={() => sourcesDialog.current?.close()}>×</button><SourcesContent/></dialog>
-    <dialog ref={dialog} aria-labelledby="summary-title"><div className="dialog-heading"><div><span className="eyebrow">Solo en esta sesión</span><h2 id="summary-title">Resumen de la valoración</h2></div><button className="close-button" aria-label="Cerrar resumen" onClick={() => dialog.current?.close()}>×</button></div><p className="caption">Revísalo antes de incorporarlo a una nota clínica. No incluye una prescripción.</p><textarea aria-label="Resumen clínico para copiar" readOnly value={summary}/><div className="dialog-actions"><span role="status">{copyStatus}</span><button className="primary-button" onClick={async () => { try { await navigator.clipboard.writeText(summary); setCopyStatus('Resumen copiado'); } catch { setCopyStatus('Selecciona el texto y cópialo manualmente.'); } }}><Icon name="copy" size={16}/>Copiar resumen</button></div></dialog>
+    <dialog className="sources-dialog" ref={sourcesDialog} aria-labelledby="sources-title" {...closedByProp}><button type="button" className="close-button sources-close" aria-label="Cerrar fuentes" onClick={() => sourcesDialog.current?.close()}>×</button><SourcesContent/></dialog>
+    <dialog ref={dialog} aria-labelledby="summary-title" {...closedByProp}><div className="dialog-heading"><div><span className="eyebrow">Solo en esta sesión</span><h2 id="summary-title">Resumen de la valoración</h2></div><button type="button" className="close-button" aria-label="Cerrar resumen" onClick={() => dialog.current?.close()}>×</button></div><p className="caption">Revísalo antes de incorporarlo a una nota clínica. No incluye una prescripción.</p><textarea aria-label="Resumen clínico para copiar" readOnly value={summary}/><div className="dialog-actions"><span role="status">{copyStatus}</span><button type="button" className="primary-button" onClick={async () => { try { await navigator.clipboard.writeText(summary); setCopyStatus('Resumen copiado'); } catch { dialog.current?.querySelector('textarea')?.select(); setCopyStatus('Selecciona el texto y cópialo manualmente.'); } }}><Icon name="copy" size={16}/>Copiar resumen</button></div></dialog>
   </div>;
 }
