@@ -6,6 +6,8 @@ import { treatmentOptions, treatmentPlan } from '../clinical/medications';
 import { DRUG_GROUPS, DRUGS_REVIEWED, drugSource, type DrugGroup, type DrugGroupId } from '../clinical/drugs';
 import { Check, Chips, Icon, Notice, Source } from './ui';
 import { BA_OPTION, EZE_OPTION, PCSK9_OPTIONS, STATIN_OPTIONS, type NoteChoices, type RxOption } from '../clinical/note';
+import { rxContraindication } from '../clinical/safety';
+import type { ClinicalInput } from '../clinical/types';
 
 export function TreatmentInputs({ data: d, update }: InputProps) {
   return <section className="card">
@@ -23,13 +25,13 @@ export function TreatmentInputs({ data: d, update }: InputProps) {
   </section>;
 }
 
-type Pick = { choices: NoteChoices; onChange: (patch: Partial<NoteChoices>) => void };
+type Pick = { choices: NoteChoices; onChange: (patch: Partial<NoteChoices>) => void; data?: ClinicalInput };
 /* The concrete prescriptions for one catalogue entry, and how picking one writes into the note choices. */
-function rxFor(id: DrugGroupId, name: string, { choices: c, onChange }: Pick): { options: readonly RxOption[]; value: string | null; onPick: (v: string | null) => void } {
+function rxFor(id: DrugGroupId, name: string, { choices: c, onChange, data }: Pick): { options: readonly RxOption[]; value: string | null; onPick: (v: string | null) => void; blockedReason?: (id: string) => string | null } {
   if (id === 'eze') return { options: [EZE_OPTION], value: c.eze ? EZE_OPTION.id : null, onPick: v => onChange({ eze: !!v }) };
   if (id === 'ba') return { options: [BA_OPTION], value: c.ba ? BA_OPTION.id : null, onPick: v => onChange({ ba: !!v }) };
   if (id === 'pcsk9') return { options: PCSK9_OPTIONS.filter(o => o.drug === name), value: c.pcsk9, onPick: pcsk9 => onChange({ pcsk9 }) };
-  return { options: STATIN_OPTIONS.filter(o => o.group === id && o.drug === name), value: c.statin, onPick: statin => onChange({ statin }) };
+  return { options: STATIN_OPTIONS.filter(o => o.group === id && o.drug === name), value: c.statin, onPick: statin => onChange({ statin }), blockedReason: data ? (optionId => rxContraindication(optionId, data)) : undefined };
 }
 
 export function DrugOptions({ groups, pick }: { groups: readonly DrugGroupId[]; pick?: Pick }) {

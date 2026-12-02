@@ -27,3 +27,10 @@ export function calculateTarget(category: RiskCategory, baseline: number | null,
   };
 }
 export type TargetResult = ReturnType<typeof calculateTarget>;
+/** Cut-offs an LDL-c value must never appear to cross when rounded: the absolute goal and, if different, the joint one. */
+export function ldlCuts(target: TargetResult | null): number[] {
+  if (!target) return [];
+  return target.effectiveTarget === target.absoluteTarget ? [target.absoluteTarget] : [target.absoluteTarget, target.effectiveTarget];
+}
+/** The ≥50 % criterion is inclusive: 49.96 % must not be shown as «50 %». */
+export const REDUCTION_CUT = 50;

@@ -1,7 +1,7 @@
 import { format, formatForThreshold } from '../clinical/format';
 import { interpretLpa } from '../clinical/lpa';
 import { RISK_LABEL, type ClinicalInput, type Region, type RiskCategory, type RiskResult } from '../clinical/types';
-import type { TargetResult } from '../clinical/targets';
+import { ldlCuts, type TargetResult } from '../clinical/targets';
 import { Icon } from './ui';
 import { pendingReason } from '../clinical/risk';
 import { ClinicalCategory } from './RiskAssessment';
@@ -15,7 +15,7 @@ export function ResultsPanel({ data, risk, target, onSummary, onEdit, update }: 
   const judgement = risk.requiresJudgement;
   const lpa = interpretLpa(data.lpa, data.lpaUnit);
   const current = data.onTreatment ? data.current : data.baseline;
-  const currentFmt = formatForThreshold(current, target?.effectiveTarget ?? null);
+  const currentFmt = formatForThreshold(current, ldlCuts(target));
   const status = !target ? 'Pendiente de estratificación' : target.overall === 'met' ? 'Objetivo completo alcanzado' : target.overall === 'not-met' ? 'Objetivo aún no alcanzado' : 'Objetivo sin verificar';
   return <section className={`results-card ${risk.category ? `risk-${risk.category}` : 'risk-pending'}`} aria-label="Resumen clínico">
     <div className="readout">
@@ -38,7 +38,7 @@ export function ResultsPanel({ data, risk, target, onSummary, onEdit, update }: 
       <div>
         <p className={`result-status ${target?.overall === 'met' ? 'achieved' : ''}`}><Icon name={target?.overall === 'met' ? 'check' : 'target'} size={18}/>{status}</p>
         <p className="result-note">{target?.baselineUnknown ? 'Falta el basal para verificar el descenso ≥50 %. ' : ''}El LDL debe quedar por debajo cuando el objetivo usa «&lt;».</p>
-        {lpa.elevated && <p className="result-note">Lp(a) elevada: revisar el riesgo global; no se ha reclasificado automáticamente.</p>}
+        {lpa.elevated && <p className="result-note">{lpa.level === 'very-high' ? 'Lp(a) muy elevada (>180 mg/dL o >430 nmol/L): riesgo de por vida comparable a HF heterocigota; revisar el riesgo global.' : 'Lp(a) elevada: revisar el riesgo global.'} No se ha reclasificado automáticamente.</p>}
       </div>
       <button type="button" className="summary-button" onClick={onSummary}><Icon name="copy" size={17}/>Copiar resumen</button>
     </div>

@@ -24,6 +24,8 @@ export interface ClinicalInput {
   sex: 'male' | 'female' | null;
   smoker: boolean | null;
   sbp: number | null;
+  /** Optional; only used for the isolated ≥110 mmHg criterion of table 3, not by SCORE2. */
+  dbp: number | null;
   totalChol: number | null;
   hdl: number | null;
   score: number | null;
@@ -83,7 +85,7 @@ export const EMPTY: ClinicalInput = {
   consider40: false, acuteCoronary: false, familial: 'no', severeRiskFactor: false,
   ckd: false, egfr: null, diabetes: 'no', diabetesDuration: null,
   diabetesRiskFactors: null, diabetesFactors: null, organDamage: false, earlyType1: false,
-  scoreMode: 'calc', sex: null, smoker: null, sbp: null, totalChol: null, hdl: null,
+  scoreMode: 'calc', sex: null, smoker: null, sbp: null, dbp: null, totalChol: null, hdl: null,
   score: null, region: 'low', scoreConfirmed: false, scorePretreatment: false,
   onTreatment: false, baseline: null, current: null, lpa: null, lpaUnit: 'mg/dL',
   modifier: false, reclassified: '', reclassificationReason: '', tolerance: 'full',

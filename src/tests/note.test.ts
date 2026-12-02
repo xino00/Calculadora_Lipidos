@@ -85,7 +85,10 @@ describe('Nota para la historia: texto', () => {
       expect(chosenDrugs(choices, d)).toEqual([]);
       const note = buildNote(d, risk, target, choices);
       expect(note).toContain('Situación especial:');
-      expect(note).toContain('Plan: requiere valoración individual y revisión de fichas técnicas antes de pautar hipolipemiantes.');
+      // Dialysis with previous therapy follows ESC/EAS 2019 (continue, IIa C); the rest stay generic.
+      expect(note).toContain(key === 'dialysis'
+        ? 'Plan: considerar mantener el tratamiento hipolipemiante previo (diálisis; ESC/EAS 2019, IIa C).'
+        : 'Plan: requiere valoración individual y revisión de fichas técnicas antes de pautar hipolipemiantes.');
       expect(note).not.toContain('atorvastatina');
       expect(note).not.toContain('bempedoico');
       expect(note).not.toContain('Control:');
@@ -102,8 +105,9 @@ describe('Nota para la historia: texto', () => {
     const ckd24 = { tolerance: 'full' as const, ckd: true, egfr: 24 };
     expect(noteCautions({ ...EMPTY_NOTE, statin: 'rosuva-10' }, ckd24).some(t => t.includes('<30 mL/min'))).toBe(true);
     const ckd52 = { tolerance: 'full' as const, ckd: true, egfr: 52 };
-    expect(noteCautions({ ...EMPTY_NOTE, statin: 'rosuva-40' }, ckd52)[0]).toContain('Atención renal');
-    expect(noteCautions({ ...EMPTY_NOTE, statin: 'simva-40', ba: true }, 'full').some(t => t.includes('Interacción simvastatina 40 mg'))).toBe(true);
+    // Since the P0.1 audit fix, 40 mg with eGFR <60 is a contraindication (first, blocking), not a renal note.
+    expect(noteCautions({ ...EMPTY_NOTE, statin: 'rosuva-40' }, ckd52)[0]).toMatch(/^Rosuvastatina 40 mg contraindicada/);
+    expect(noteCautions({ ...EMPTY_NOTE, statin: 'simva-40', ba: true }, 'full').some(t => t.startsWith('Simvastatina 40 mg + ácido bempedoico'))).toBe(true);
   });
   it('E21 y E22: control automático según acción y caso vacío sin plan definitivo', () => {
     const metPatient = { ...example, current: 50 };
