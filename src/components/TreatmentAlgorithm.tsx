@@ -16,6 +16,8 @@ export function TreatmentInputs({ data: d, update }: InputProps) {
       <div className="field"><label htmlFor="tolerance">Tolerancia a estatinas</label><select id="tolerance" value={d.tolerance} onChange={e => update({ tolerance: e.target.value as typeof d.tolerance })}><option value="full">Toleradas / sin intolerancia conocida</option><option value="partial">Intolerancia parcial</option><option value="none">Intolerancia completa confirmada</option></select></div>
       {d.onTreatment && <div className="field"><label htmlFor="therapy">Pauta actual</label><select id="therapy" value={d.therapy} onChange={e => update({ therapy: e.target.value as typeof d.therapy })}><option value="unknown">Por revisar</option><option value="statin">Estatina</option><option value="statin-eze">Estatina + ezetimiba</option><option value="statin-eze-pcsk9">Estatina + ezetimiba + alirocumab/evolocumab</option><option value="other">Otra pauta / combinación</option></select><small>Describe los grupos actuales; las dosis concretas se revisan con la medicación del paciente.</small></div>}
     </div>
+    <h3 className="subheading">Antecedentes que matizan la pauta</h3>
+    <Check label="Gota o hiperuricemia" detail="No bloquea ningún fármaco: añade la precaución de ficha técnica si se elige ácido bempedoico." checked={d.gout} onChange={gout => update({ gout })}/>
     <h3 className="subheading">Situaciones que requieren otra valoración</h3>
     <Check label="Embarazo" checked={d.pregnancy} onChange={pregnancy => update({ pregnancy })}/>
     <Check label="Lactancia" checked={d.lactation} onChange={lactation => update({ lactation })}/>

@@ -314,6 +314,28 @@ describe('Paciente ya tratado sin LDL basal (caso clínico 2)', () => {
   });
 });
 
+describe('Gota o hiperuricemia y ácido bempedoico (caso clínico 3)', () => {
+  const luisa = secondary({ age: 58, diabetes: 'type2', onTreatment: true, therapy: 'statin-eze', tolerance: 'partial', current: 81, gout: true });
+  it('es precaución, no contraindicación: el bempedoico sigue en el plan', () => {
+    const c = { ...EMPTY_NOTE, statin: 'simva-20', eze: true, ba: true };
+    expect(chosenDrugs(c, luisa).map(o => o.id)).toEqual(['simva-20', 'eze-10', 'ba-180']);
+    expect(rxAlerts(c, luisa).find(a => a.text.startsWith('Antecedente de gota'))?.level).toBe('caution');
+    expect(noteCautions(c, luisa).some(t => t.includes('no contraindica el ácido bempedoico'))).toBe(true);
+    const text = note(luisa, c);
+    expect(text).toContain('Plan: se ajusta a simvastatina 20 mg/24 h v.o. (noche) + ezetimiba 10 mg/24 h v.o. + ácido bempedoico 180 mg/24 h v.o.');
+    expect(text).toContain('Precaución: Ácido bempedoico con antecedente de gota/hiperuricemia: vigilar ácido úrico; suspender si hiperuricemia con síntomas de gota.');
+  });
+  it('sin bempedoico o sin antecedente no hay aviso de gota', () => {
+    expect(noteAlertLines({ ...EMPTY_NOTE, statin: 'simva-20', eze: true, pcsk9: 'evolo-140' }, luisa)).toEqual([]);
+    expect(noteAlertLines({ ...EMPTY_NOTE, ba: true }, { ...luisa, gout: false })).toEqual([]);
+  });
+  it('el caso sale fuera de objetivo por 26 mg/dL (32,1 %; ≈33 % para quedar por debajo de 55)', () => {
+    const { target } = evaluate(luisa);
+    expect(target?.requiredAbsolute).toBe(26);
+    expect(target?.requiredPercent).toBeCloseTo(32.1, 1);
+  });
+});
+
 describe('P2.2 Entrada numérica: separador de miles ambiguo', () => {
   it.each([['1.200', true], ['1,200', true], ['105,5', false], ['0,125', false], ['1000', false], ['12.5', false]] as const)('%s ambiguo: %s', (raw, amb) => expect(isAmbiguousThousands(raw)).toBe(amb));
   it.each([['1.200', NaN], ['1,25', 1.25], ['0,125', 0.125], ['1200', 1200], ['1,5', 1.5]] as const)('%s → %s', (raw, value) => {

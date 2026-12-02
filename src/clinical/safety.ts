@@ -4,7 +4,7 @@ import { format } from './format';
 /* Technical-sheet checks the app can make with the data it has. Wording follows CIMA (AEMPS),
    sections 4.2–4.6, contrasted on 02/12/2026. Not an exhaustive interaction checker. */
 
-export type SafetyData = Pick<ClinicalInput, 'tolerance' | 'ckd' | 'egfr' | 'hiv'>;
+export type SafetyData = Pick<ClinicalInput, 'tolerance' | 'ckd' | 'egfr' | 'hiv' | 'gout'>;
 export type AlertLevel = 'contraindicated' | 'critical' | 'caution';
 export interface RxAlert {
   level: AlertLevel;
@@ -76,6 +76,15 @@ export function rxAlerts(c: { statin: string | null; ba: boolean }, d: Partial<S
       level: 'critical',
       text: 'Simvastatina 40 mg + ácido bempedoico: la ficha técnica de Nilemdo limita simvastatina a 20 mg/día; 40 mg solo en hipercolesterolemia grave y riesgo CV elevado sin objetivo con dosis menores y si el beneficio supera el riesgo; >40 mg contraindicado.',
       note: 'Simvastatina 40 mg con ácido bempedoico: solo bajo la excepción de ficha técnica (habitual ≤20 mg/día).',
+    });
+  }
+  if (c.ba && d.gout) {
+    // Nilemdo SmPC 4.4/4.8: not a contraindication; uric acid rises within the first 4 weeks; stop if hyperuricaemia
+    // with gout symptoms. Starting urate-lowering therapy is a clinical decision under gout guidelines.
+    list.push({
+      level: 'caution',
+      text: 'Antecedente de gota o hiperuricemia: no contraindica el ácido bempedoico. Puede elevar la uricemia (habitualmente en las primeras 4 semanas) y precipitar gota; valorar tratamiento hipouricemiante si no lo recibe, comprobar ácido úrico en el control y suspenderlo si aparece hiperuricemia con síntomas de gota (ficha técnica, 4.4).',
+      note: 'Ácido bempedoico con antecedente de gota/hiperuricemia: vigilar ácido úrico; suspender si hiperuricemia con síntomas de gota.',
     });
   }
   if (c.ba && egfr !== null && egfr < 30) {

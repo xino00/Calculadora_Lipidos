@@ -47,6 +47,8 @@ export interface ClinicalInput {
   activeLiver: boolean;
   dialysis: boolean;
   hiv: boolean;
+  /** History of gout or hyperuricaemia: a caution for bempedoic acid, never a block. */
+  gout: boolean;
   cardiotoxicity: boolean;
   historicalScoreModel: 'SCORE2' | 'SCORE2-OP' | null;
 }
@@ -90,7 +92,7 @@ export const EMPTY: ClinicalInput = {
   onTreatment: false, baseline: null, current: null, lpa: null, lpaUnit: 'mg/dL',
   modifier: false, reclassified: '', reclassificationReason: '', tolerance: 'full',
   therapy: 'unknown', pregnancy: false, lactation: false, activeLiver: false, dialysis: false,
-  hiv: false, cardiotoxicity: false, historicalScoreModel: null,
+  hiv: false, gout: false, cardiotoxicity: false, historicalScoreModel: null,
 };
 export const RISK_LABEL: Record<RiskCategory, string> = {
   low: 'Bajo', moderate: 'Moderado', high: 'Alto', 'very-high': 'Muy alto',
