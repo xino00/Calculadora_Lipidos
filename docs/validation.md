@@ -2,7 +2,7 @@
 
 Estado: comprobación técnica y revisión de reglas; **no validación clínica externa ni prospectiva**.
 
-Comprobación tras la auditoría clínico-técnica del 02/12/2026: **323 pruebas automatizadas superadas** y compilación TypeScript/Vite correcta (`clinical.test.ts`: 199, `audit-2026-12.test.ts`: 101, `note.test.ts`: 14, `medication-options.test.ts`: 9). Se conservan las pruebas anteriores; cuatro aserciones se actualizaron porque fijaban el comportamiento corregido (factor aislado y LDL ≥190 ya no excluyen SCORE2; rosuvastatina 40 mg con FGe <60 pasa de aviso a contraindicación; diálisis con tratamiento previo tiene plan específico). Las 101 pruebas nuevas se ejecutaron también contra el código anterior: 48 fallaban, lo que confirma que detectan los defectos corregidos. Detalle de hallazgos en [audit-2026-12.md](audit-2026-12.md).
+Comprobación tras la auditoría clínico-técnica del 02/12/2026: **327 pruebas automatizadas superadas** y compilación TypeScript/Vite correcta (`clinical.test.ts`: 199, `audit-2026-12.test.ts`: 105, `note.test.ts`: 14, `medication-options.test.ts`: 9). Se conservan las pruebas anteriores; cuatro aserciones se actualizaron porque fijaban el comportamiento corregido (factor aislado y LDL ≥190 ya no excluyen SCORE2; rosuvastatina 40 mg con FGe <60 pasa de aviso a contraindicación; diálisis con tratamiento previo tiene plan específico). Las 101 pruebas iniciales de la auditoría se ejecutaron también contra el código anterior: 48 fallaban, lo que confirma que detectan los defectos corregidos. Detalle de hallazgos en [audit-2026-12.md](audit-2026-12.md).
 
 ## Comprobación de interfaz
 

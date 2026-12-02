@@ -292,6 +292,28 @@ describe('P1.9 Catálogo y escenarios', () => {
   });
 });
 
+describe('Paciente ya tratado sin LDL basal (caso clínico 2)', () => {
+  it('no muestra «Faltan datos para valorar el inicio» si ya recibe tratamiento y hay categoría', () => {
+    const t = treatmentThreshold('very-high', null, false, { age: 50, onTreatment: true });
+    expect(t.title).toBe('Ya recibe tratamiento: ajustar según el objetivo');
+    expect(t.level).toBe('individualize');
+  });
+  it('sin tratamiento o sin categoría sigue pidiendo los datos de inicio', () => {
+    expect(treatmentThreshold('very-high', null, false, { age: 50 }).level).toBe('unknown');
+    expect(treatmentThreshold(null, null, false, { age: 50, onTreatment: true }).level).toBe('unknown');
+  });
+  it('con LDL basal conocido se aplica la tabla de inicio aunque esté tratado', () => {
+    expect(treatmentThreshold('very-high', 160, false, { age: 50, onTreatment: true }).level).toBe('recommended');
+  });
+  it('la ruta del caso (DM2 + ≥3 factores, ERC G3a, simvastatina 20, LDL 136, sin basal) no queda bloqueada', () => {
+    const d: ClinicalInput = { ...EMPTY, age: 50, diabetes: 'type2', diabetesDuration: 7, diabetesFactors: ['hypertension', 'dyslipidemia', 'smoking', 'obesity'], diabetesRiskFactors: 4, ckd: true, egfr: 52, onTreatment: true, current: 136, therapy: 'statin' };
+    const { risk, target } = evaluate(d);
+    expect(risk.category).toBe('very-high');
+    expect(target?.requiredAbsolute).toBe(81);
+    expect(treatmentPlan(d, target, risk.category).blocked).toBe(false);
+  });
+});
+
 describe('P2.2 Entrada numérica: separador de miles ambiguo', () => {
   it.each([['1.200', true], ['1,200', true], ['105,5', false], ['0,125', false], ['1000', false], ['12.5', false]] as const)('%s ambiguo: %s', (raw, amb) => expect(isAmbiguousThousands(raw)).toBe(amb));
   it.each([['1.200', NaN], ['1,25', 1.25], ['0,125', 0.125], ['1200', 1200], ['1,5', 1.5]] as const)('%s → %s', (raw, value) => {

@@ -87,7 +87,7 @@ export function treatmentOptions(i: ClinicalInput, target: TargetResult | null, 
   const plan = treatmentPlan(i, target, category);
   const groups: DrugGroupId[] = i.tolerance === 'none' ? ['eze', 'ba', 'pcsk9'] : ['high', 'moderate', 'eze', 'ba', 'pcsk9'];
   const cat = resolveCategory(target, category);
-  const indication = treatmentThreshold(cat, i.baseline, i.secondary, { age: i.age, hiv: i.hiv, cardiotoxicity: i.cardiotoxicity });
+  const indication = treatmentThreshold(cat, i.baseline, i.secondary, { age: i.age, hiv: i.hiv, cardiotoxicity: i.cardiotoxicity, onTreatment: i.onTreatment });
   const educationalOnly = (i.onTreatment && target?.overall === 'met') || (!i.onTreatment && !['recommended', 'consider'].includes(indication.level));
   return { groups: plan.blocked ? [] : groups, educationalOnly };
 }
@@ -125,7 +125,7 @@ export function treatmentPlan(i: ClinicalInput, target: TargetResult | null, cat
     ],
   };
   const cat = resolveCategory(target, category);
-  const indication = treatmentThreshold(cat, i.baseline, i.secondary, { age: i.age, hiv: i.hiv, cardiotoxicity: i.cardiotoxicity });
+  const indication = treatmentThreshold(cat, i.baseline, i.secondary, { age: i.age, hiv: i.hiv, cardiotoxicity: i.cardiotoxicity, onTreatment: i.onTreatment });
   const acsStep = i.secondary && i.acuteCoronary
     ? !i.onTreatment
       ? acsNaiveStep(i.baseline, target)

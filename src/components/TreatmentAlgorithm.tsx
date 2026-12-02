@@ -1,6 +1,6 @@
 import type { InputProps } from './RiskAssessment';
 import type { RiskResult } from '../clinical/types';
-import type { TargetResult } from '../clinical/targets';
+import { validLdl, type TargetResult } from '../clinical/targets';
 import { treatmentThreshold } from '../clinical/thresholds';
 import { treatmentOptions, treatmentPlan } from '../clinical/medications';
 import { DRUG_GROUPS, DRUGS_REVIEWED, drugSource, type DrugGroup, type DrugGroupId } from '../clinical/drugs';
@@ -54,7 +54,7 @@ export function DrugOptions({ groups, pick }: { groups: readonly DrugGroupId[]; 
 
 /** part='plan': indication and therapeutic route (Resultado). part='catalogue': every drug and dose for reference (Pauta). */
 export function TreatmentAlgorithm({ data: d, target, risk, part }: InputProps & { target: TargetResult | null; risk: RiskResult; part: 'plan' | 'catalogue' }) {
-  const indication = treatmentThreshold(risk.category, d.baseline, d.secondary, { age: d.age, hiv: d.hiv, cardiotoxicity: d.cardiotoxicity });
+  const indication = treatmentThreshold(risk.category, d.baseline, d.secondary, { age: d.age, hiv: d.hiv, cardiotoxicity: d.cardiotoxicity, onTreatment: d.onTreatment });
   const plan = treatmentPlan(d, target, risk.category);
   const options = treatmentOptions(d, target, risk.category);
   if (part === 'catalogue') return plan.blocked ? null : <section className="card compact"><details><summary>Catálogo completo de fármacos y dosis <span>Referencia</span></summary><div className="details-body">
@@ -65,7 +65,7 @@ export function TreatmentAlgorithm({ data: d, target, risk, part }: InputProps &
   return <>
     <section className="card">
       <div className="section-heading"><div className="icon-box"><Icon name="layers"/></div><div><h2>Ruta terapéutica</h2><p>Indicación según la guía. Combinación, fármaco y dosis se eligen en «Pauta».</p></div></div>
-      {!plan.blocked && <div className={`indication ${indication.level}`}><span className="eyebrow">{d.onTreatment ? 'Indicación según situación basal' : '¿Cuándo iniciar?'}</span><h3>{indication.title}</h3><p>{indication.detail}</p><span className="pill">{indication.strength}</span></div>}
+      {!plan.blocked && <div className={`indication ${indication.level}`}><span className="eyebrow">{!d.onTreatment ? '¿Cuándo iniciar?' : validLdl(d.baseline) ? 'Indicación según situación basal' : 'Paciente ya tratado'}</span><h3>{indication.title}</h3><p>{indication.detail}</p><span className="pill">{indication.strength}</span></div>}
       {d.tolerance === 'none' && d.onTreatment && ['statin', 'statin-eze', 'statin-eze-pcsk9'].includes(d.therapy) && <Notice tone="warning">La pauta marcada incluye estatina y la tolerancia indica intolerancia completa. Revisa estos datos antes de decidir.</Notice>}
       <h3 className="spaced">{plan.title}</h3>
       <ol className="plan-list">{plan.steps.map((step, n) => <li key={step}><span>{n + 1}</span><p>{step}</p></li>)}</ol>
