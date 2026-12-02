@@ -94,7 +94,9 @@ describe('Condiciones clínicas y exclusión de SCORE2', () => {
   ] as Array<[Partial<ClinicalInput>, RiskCategory]>)('%j → %s', (overrides, expected) => {
     const p = assessRisk(patient({ score: 1, scoreConfirmed: true, ...overrides }));
     expect(p.category).toBe(expected);
-    if (expected !== 'low') expect(p.scoreEligible).toBe(false);
+    // A markedly elevated single factor or LDL ≥190 is a floor («at least high»): SCORE2 stays eligible (audit P1.1).
+    const floorOnly = 'severeRiskFactor' in overrides || 'baseline' in overrides;
+    if (expected !== 'low') expect(p.scoreEligible).toBe(floorOnly);
   });
   it.each([[29.9, 'very-high'], [30, 'high'], [59, 'high'], [59.9, 'high'], [60, null], [90, null]] as const)('ERC FG %s', (egfr, expected) => {
     const p = assessRisk(patient({ ckd: true, egfr, score: 1, scoreConfirmed: true }));

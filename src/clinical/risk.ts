@@ -1,5 +1,5 @@
 import { REGION_LABEL, type ClinicalInput, type PendingCode, type RiskCategory, type RiskResult } from './types';
-import { calculateScore2Exact, displayScore2 } from './score2';
+import { calculateScore2Exact, displayManualScore, displayScore2 } from './score2';
 import { validLdl } from './targets';
 import { format } from './format';
 
@@ -14,7 +14,7 @@ export function scoreModel(age: number | null): RiskResult['model'] {
   return age < 70 ? 'SCORE2' : 'SCORE2-OP';
 }
 // Prototype input limits, not physiological ranges.
-export const SCORE2_LIMITS = { sbp: [70, 250], totalChol: [50, 500], hdl: [10, 200] } as const;
+export const SCORE2_LIMITS = { sbp: [70, 250], dbp: [30, 150], totalChol: [50, 500], hdl: [10, 200] } as const;
 export function missingScoreInputs(i: ClinicalInput): string[] {
   return [[i.sex, 'sexo'], [i.smoker, 'tabaquismo'], [i.totalChol, 'colesterol total'], [i.hdl, 'HDL-c'], [i.sbp, 'PA sistólica']]
     .filter(([value]) => value === null).map(([, label]) => label as string);
@@ -74,7 +74,7 @@ export function assessRisk(i: ClinicalInput): RiskResult {
     } else if ((i.diabetes === 'type1' && i.age < 35) || (i.diabetes === 'type2' && i.age < 50)) {
       add('moderate', 'Diabetes de <10 años, edad joven y sin otros factores de riesgo.');
     } else {
-      result.notices.push('Diabetes fuera de las categorías explícitas de la tabla 3. Requiere valoración específica; en DM2, consultar SCORE2-Diabetes/ESC 2023.');
+      result.notices.push('Diabetes fuera de las categorías explícitas de la tabla 3. Requiere valoración específica; en DM2, consultar SCORE2-Diabetes/ESC 2023. La categoría moderada solo incluye DM1 <35 años o DM2 <50 años con <10 años de evolución y sin otros factores; si consideras la edad un factor mayor («Edad avanzada»), la tabla 3 la clasifica como riesgo alto.');
       setPending('judgement-dm', 'risk', true);
     }
     if (i.ckd && i.egfr !== null && Number.isFinite(i.egfr) && i.egfr > 0 && i.egfr < 45 && !i.organDamage) {
@@ -82,9 +82,12 @@ export function assessRisk(i: ClinicalInput): RiskResult {
     }
     result.notices.push('Se aplican los criterios de diabetes de ESC/EAS 2025, tabla 3. No se calcula ni se interpreta SCORE2-Diabetes.');
   }
-  const hasCondition = i.secondary || i.imaging || i.ckd || i.diabetes !== 'no' || i.familial !== 'no' || i.severeRiskFactor || baseline190;
+  // Conditions with their own pathway exclude SCORE2. A markedly elevated single factor or LDL-c ≥190 only sets a
+  // floor («at least high», table 3 and table 4 note a): SCORE2 still applies and may raise the category to very high.
+  const excludesScore = i.secondary || i.imaging || i.ckd || i.diabetes !== 'no' || i.familial !== 'no';
+  const hasCondition = excludesScore || i.severeRiskFactor || baseline190;
   const historicalManual = i.scoreMode === 'manual' && i.onTreatment && i.scorePretreatment && i.historicalScoreModel !== null;
-  result.scoreEligible = !hasCondition && (result.model !== null || historicalManual);
+  result.scoreEligible = !excludesScore && (result.model !== null || historicalManual);
   if (result.scoreEligible && result.model && i.scoreMode === 'calc') {
     const sbpValid = inLimits(i.sbp, SCORE2_LIMITS.sbp), tcValid = inLimits(i.totalChol, SCORE2_LIMITS.totalChol);
     const lipidsValid = tcValid && inLimits(i.hdl, SCORE2_LIMITS.hdl) && i.hdl! < i.totalChol!;
@@ -108,6 +111,8 @@ export function assessRisk(i: ClinicalInput): RiskResult {
       setPending('missing-score-inputs', 'risk');
     }
     if (sbpValid && i.sbp! >= 180) add('high', 'PA sistólica ≥180 mmHg: factor aislado muy elevado (tabla 3).');
+    const dbpValid = inLimits(i.dbp, SCORE2_LIMITS.dbp) && Number.isInteger(i.dbp) && (!sbpValid || i.dbp! < i.sbp!);
+    if (dbpValid && i.dbp! >= 110) add('high', 'PA diastólica ≥110 mmHg: factor aislado muy elevado (tabla 3).');
     if (tcValid && i.totalChol! > 310) add('high', 'Colesterol total >310 mg/dL: factor aislado muy elevado (tabla 3).');
   }
   if (result.scoreEligible && i.scoreMode === 'manual') {
@@ -124,8 +129,8 @@ export function assessRisk(i: ClinicalInput): RiskResult {
         result.notices.push('SCORE2 debe estar entre 0 y 100 %.');
         setPending('invalid-manual-score', 'risk');
       } else {
-        result.score = i.score;
-        add(classifyScore(i.score), `${manualModel ?? 'SCORE2'} oficial introducido: ${format(i.score, 2)} %${i.onTreatment ? ' (histórico previo al tratamiento)' : ''}.`);
+        result.score = displayManualScore(i.score);
+        add(classifyScore(i.score), `${manualModel ?? 'SCORE2'} oficial introducido: ${format(result.score, 2)} %${i.onTreatment ? ' (histórico previo al tratamiento)' : ''}.`);
       }
     } else {
       setPending('missing-score-inputs', 'risk');
@@ -135,7 +140,7 @@ export function assessRisk(i: ClinicalInput): RiskResult {
     result.notices.push('SCORE2/SCORE2-OP se aplican de 40 a 89 años. Fuera de ese intervalo, valoración clínica individual.');
     setPending('judgement-age', 'risk', true);
   }
-  if (hasCondition && i.scoreMode === 'manual' && i.score !== null) result.notices.push('El SCORE2 introducido se ignora por existir una condición que exige otra vía de clasificación.');
+  if (excludesScore && i.scoreMode === 'manual' && i.score !== null) result.notices.push('El SCORE2 introducido se ignora por existir una condición que exige otra vía de clasificación.');
   candidates.sort((a, b) => RANK[b.category] - RANK[a.category]);
   result.category = candidates[0]?.category ?? null;
   result.reasons = candidates.map(c => c.reason);
@@ -157,6 +162,9 @@ export function assessRisk(i: ClinicalInput): RiskResult {
   } else if (!result.pendingCode) {
     result.pendingCode = 'other';
     result.pendingStep = 'risk';
+  }
+  if (result.score !== null && (i.age < 50 || i.age >= 70)) {
+    result.notices.push('Cortes fijos 2/10/20 % de la tabla 3 (ESC/EAS 2025). La guía ESC 2021 de prevención usaba umbrales por edad (<50 años: 2,5 y 7,5 %; ≥70 años: 7,5 y 15 %): en este grupo de edad la clasificación puede diferir. Valora modificadores y, en personas jóvenes, el riesgo a largo plazo.');
   }
   if (i.age >= 75) result.notices.push('En edad avanzada, individualiza según fragilidad, comorbilidad, interacciones y preferencias.');
   return result;

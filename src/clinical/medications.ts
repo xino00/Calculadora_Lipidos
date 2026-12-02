@@ -3,6 +3,7 @@ import type { TargetResult } from './targets';
 import { validLdl } from './targets';
 import { treatmentThreshold } from './thresholds';
 import { DRUG_GROUPS, type DrugGroupId } from './drugs';
+import { formatForThreshold } from './format';
 // Approximate combination averages directly from ESC/EAS 2025 Figure 2.
 // Do not add component percentages or apply these total reductions to treated LDL.
 const SCENARIOS = [
@@ -37,6 +38,39 @@ export function specialBlockLabels(i: Pick<ClinicalInput, 'pregnancy' | 'lactati
   if (i.dialysis) labels.push('diálisis');
   return labels;
 }
+type SpecialData = Pick<ClinicalInput, 'pregnancy' | 'lactation' | 'activeLiver' | 'dialysis' | 'onTreatment' | 'secondary'>;
+/** Dialysis without other special situations: ESC/EAS 2019 distinguishes starting from continuing. Null when not applicable. */
+export function dialysisGuidance(i: SpecialData): { title: string; step: string; plan: string } | null {
+  if (!i.dialysis || i.pregnancy || i.lactation || i.activeLiver) return null;
+  if (i.onTreatment) return {
+    title: 'Diálisis con tratamiento hipolipemiante previo',
+    step: 'Si ya recibía estatina, ezetimiba o su combinación al iniciar la diálisis, debe considerarse mantenerlos, especialmente con ECVA (ESC/EAS 2019, IIa C). Esta herramienta no propone fármacos nuevos en diálisis.',
+    plan: 'considerar mantener el tratamiento hipolipemiante previo (diálisis; ESC/EAS 2019, IIa C).',
+  };
+  if (!i.secondary) return {
+    title: 'Diálisis sin ECVA: no iniciar estatina',
+    step: 'En ERC en diálisis sin enfermedad cardiovascular aterosclerótica no se recomienda iniciar estatinas (ESC/EAS 2019, III A).',
+    plan: 'no se inicia estatina (diálisis sin ECVA; ESC/EAS 2019, III A).',
+  };
+  return {
+    title: 'Diálisis con ECVA sin tratamiento previo',
+    step: 'La guía no formula una recomendación específica de inicio en diálisis con ECVA, y los ensayos específicos en hemodiálisis (4D, AURORA) fueron neutros. Decisión individual con nefrología y revisión de fichas técnicas.',
+    plan: 'requiere valoración individual (diálisis con ECVA sin tratamiento previo).',
+  };
+}
+/* Implementation heuristic, not a guideline threshold: the smallest mean reduction of any statin regimen in figure 2 (moderate intensity, ≈30 %). */
+export const MIN_EXPECTED_STATIN_RESPONSE = 30;
+const STATIN_THERAPIES: ReadonlyArray<ClinicalInput['therapy']> = ['statin', 'statin-eze', 'statin-eze-pcsk9'];
+/** Compares the observed response with what the current regimen should achieve on average. Null when not assessable. */
+export function observedResponse(i: Pick<ClinicalInput, 'onTreatment' | 'baseline' | 'current' | 'therapy' | 'tolerance'>): { reduction: number; warning: string | null } | null {
+  if (!i.onTreatment || !validLdl(i.baseline) || !validLdl(i.current)) return null;
+  const reduction = (1 - i.current / i.baseline) * 100;
+  if (i.current > i.baseline) return { reduction, warning: 'El LDL-c actual supera el basal sin tratamiento: revisar adherencia, si el basal es realmente previo al tratamiento y causas secundarias. Las estimaciones del nomograma desde el basal no son fiables en este caso.' };
+  if (STATIN_THERAPIES.includes(i.therapy) && i.tolerance !== 'none' && reduction < MIN_EXPECTED_STATIN_RESPONSE) {
+    return { reduction, warning: `Descenso observado con la pauta actual: ${formatForThreshold(reduction, MIN_EXPECTED_STATIN_RESPONSE)} %, menor que el ≈${MIN_EXPECTED_STATIN_RESPONSE} % medio de una estatina de intensidad moderada (figura 2). Revisar adherencia, dosis real y el basal; con una respuesta menor que la media, las combinaciones estimadas desde el basal sobrestiman el descenso alcanzable.` };
+  }
+  return { reduction, warning: null };
+}
 function resolveCategory(target: TargetResult | null, category?: RiskCategory | null): RiskCategory | null {
   if (category) return category;
   if (!target) return null;
@@ -53,7 +87,7 @@ export function treatmentOptions(i: ClinicalInput, target: TargetResult | null, 
   const plan = treatmentPlan(i, target, category);
   const groups: DrugGroupId[] = i.tolerance === 'none' ? ['eze', 'ba', 'pcsk9'] : ['high', 'moderate', 'eze', 'ba', 'pcsk9'];
   const cat = resolveCategory(target, category);
-  const indication = treatmentThreshold(cat, i.baseline, i.secondary, { age: i.age, hiv: i.hiv, cardiotoxicity: i.cardiotoxicity });
+  const indication = treatmentThreshold(cat, i.baseline, i.secondary, { age: i.age, hiv: i.hiv, cardiotoxicity: i.cardiotoxicity, onTreatment: i.onTreatment });
   const educationalOnly = (i.onTreatment && target?.overall === 'met') || (!i.onTreatment && !['recommended', 'consider'].includes(indication.level));
   return { groups: plan.blocked ? [] : groups, educationalOnly };
 }
@@ -62,17 +96,39 @@ export function simulateRegimen(baseline: number | null, id: RegimenId) {
   const regimen = REGIMENS.find(r => r.id === id)!;
   return { ...regimen, ldl: baseline * (100 - regimen.reduction) / 100 };
 }
+/** ACS without previous therapy: estimates high-intensity statin alone from the baseline with the figure 2 average (≈50 %). */
+export function acsNaiveStep(baseline: number | null, target: TargetResult): string {
+  const head = 'SCA sin tratamiento previo: estatina de alta intensidad desde el ingreso;';
+  if (!validLdl(baseline)) return `${head} considerar añadir ezetimiba desde el inicio si no se prevé alcanzar el objetivo con la estatina sola (IIa B). Sin LDL basal no puede estimarse.`;
+  const estimate = baseline * 0.5;
+  const reaches = estimate < target.absoluteTarget;
+  const shown = formatForThreshold(estimate, target.absoluteTarget);
+  return reaches
+    ? `${head} con LDL basal ${formatForThreshold(baseline, null)} mg/dL, el descenso medio de una estatina de alta intensidad (≈50 %) llevaría a ≈${shown} mg/dL, por debajo de <${target.absoluteTarget} mg/dL. Reevaluar a las 4–6 semanas y añadir ezetimiba si no se alcanza.`
+    : `${head} con LDL basal ${formatForThreshold(baseline, null)} mg/dL, la estatina sola (≈50 %) dejaría el LDL-c en ≈${shown} mg/dL, sin alcanzar <${target.absoluteTarget} mg/dL: considerar estatina de alta intensidad + ezetimiba desde el ingreso (IIa B).`;
+}
 export function treatmentPlan(i: ClinicalInput, target: TargetResult | null, category?: RiskCategory | null) {
-  if (hasSpecialBlock(i)) return {
-    blocked: true, title: 'Valoración específica antes de proponer fármacos',
-    steps: [`Situación clínica (${specialBlockLabels(i).join(', ')}) que requiere una decisión individual y revisión de fichas técnicas. Este algoritmo no propone una pauta en estas situaciones.`],
+  if (hasSpecialBlock(i)) {
+    const dialysis = dialysisGuidance(i);
+    if (dialysis) return { blocked: true, title: dialysis.title, steps: [dialysis.step] };
+    return {
+      blocked: true, title: 'Valoración específica antes de proponer fármacos',
+      steps: [`Situación clínica (${specialBlockLabels(i).join(', ')}) que requiere una decisión individual y revisión de fichas técnicas. Este algoritmo no propone una pauta en estas situaciones.`],
+    };
+  }
+  if (i.age === null || !Number.isInteger(i.age) || i.age < 18 || i.age > 110 || !target) return {
+    blocked: true, title: 'Completa primero la estratificación',
+    steps: [
+      'La elección depende del riesgo, el objetivo y el LDL basal/actual.',
+      ...(i.hiv && !i.secondary && i.age !== null && Number.isInteger(i.age) && i.age >= 40 && i.age <= 110
+        ? ['VIH ≥40 años en prevención primaria: la estatina está recomendada con independencia del riesgo estimado y del LDL-c (I B). Completa el riesgo para fijar el objetivo de LDL-c.'] : []),
+    ],
   };
-  if (i.age === null || !Number.isInteger(i.age) || i.age < 18 || i.age > 110 || !target) return { blocked: true, title: 'Completa primero la estratificación', steps: ['La elección depende del riesgo, el objetivo y el LDL basal/actual.'] };
   const cat = resolveCategory(target, category);
-  const indication = treatmentThreshold(cat, i.baseline, i.secondary, { age: i.age, hiv: i.hiv, cardiotoxicity: i.cardiotoxicity });
+  const indication = treatmentThreshold(cat, i.baseline, i.secondary, { age: i.age, hiv: i.hiv, cardiotoxicity: i.cardiotoxicity, onTreatment: i.onTreatment });
   const acsStep = i.secondary && i.acuteCoronary
     ? !i.onTreatment
-      ? 'SCA sin tratamiento previo: considerar atorvastatina o rosuvastatina de alta intensidad + ezetimiba desde el ingreso si la estatina sola no alcanzará el objetivo (IIa B).'
+      ? acsNaiveStep(i.baseline, target)
       : !validLdl(i.current)
         ? 'SCA con tratamiento previo y LDL actual pendiente: solicitar perfil lipídico al ingreso y revisar adherencia, intensidad y necesidad de intensificación hospitalaria (I C).'
         : target.overall === 'met'
@@ -99,15 +155,17 @@ export function treatmentPlan(i: ClinicalInput, target: TargetResult | null, cat
       'Revisar el histórico analítico para confirmar el basal y valorar la respuesta junto con la tolerancia antes de intensificar.',
     ],
   };
+  const response = observedResponse(i)?.warning;
   if (i.tolerance === 'none') return {
     blocked: false, title: 'Vía sin estatinas por intolerancia confirmada',
     steps: [
       ...(acsStep ? [acsStep] : []),
+      ...(response ? [response] : []),
       'Revisar la intolerancia y las causas reversibles. Si no puede tomar estatinas, elegir terapias con beneficio cardiovascular según la reducción necesaria (I A).',
       'Ezetimiba, ácido bempedoico (I B en intolerancia) o alirocumab/evolocumab (anticuerpos monoclonales anti-PCSK9), solos o combinados. La secuencia depende de la magnitud del descenso, las preferencias y la disponibilidad.',
     ],
   };
-  const steps = ['Revisar adherencia, causas secundarias e interacciones; utilizar la dosis de estatina máxima tolerada. Si se precisa ≥50 % de descenso, las opciones de alta intensidad son atorvastatina o rosuvastatina en las dosis de referencia indicadas debajo.'];
+  const steps = [...(response ? [response] : []), 'Revisar adherencia, causas secundarias e interacciones; utilizar la dosis de estatina máxima tolerada. Si se precisa ≥50 % de descenso, las opciones de alta intensidad son atorvastatina o rosuvastatina en las dosis de referencia indicadas debajo.'];
   if (i.onTreatment && i.therapy === 'statin-eze-pcsk9') steps.push('Ya usa estatina + ezetimiba + alirocumab/evolocumab: revisar respuesta y derivar a unidad de lípidos; valorar bempedoico según el déficit restante. No duplicar tratamientos.');
   else if (i.onTreatment && i.therapy === 'statin-eze') {
     steps.push(i.secondary

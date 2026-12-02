@@ -1,0 +1,12 @@
+{
+  "name": "Diana LDL",
+  "short_name": "Diana LDL",
+  "description": "Riesgo cardiovascular, objetivo de LDL-c y pauta según ESC/EAS 2025. Datos solo en memoria.",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fdfcfb",
+  "theme_color": "#fdfcfb",
+  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

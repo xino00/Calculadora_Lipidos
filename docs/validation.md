@@ -2,7 +2,7 @@
 
 Estado: comprobación técnica y revisión de reglas; **no validación clínica externa ni prospectiva**.
 
-Comprobación tras correcciones de auditoría: **222 pruebas automatizadas superadas** y compilación TypeScript/Vite correcta (`clinical.test.ts`: 199, `note.test.ts`: 14, `medication-options.test.ts`: 9). Se conservan las pruebas anteriores y se añaden comprobaciones de seguridad en nota, SCA, VIH/cardiotoxicidad, precisión en umbrales y avisos contextuales.
+Comprobación tras la auditoría clínico-técnica del 02/12/2026: **330 pruebas automatizadas superadas** y compilación TypeScript/Vite correcta (`clinical.test.ts`: 199, `audit-2026-12.test.ts`: 108, `note.test.ts`: 14, `medication-options.test.ts`: 9). Se conservan las pruebas anteriores; cuatro aserciones se actualizaron porque fijaban el comportamiento corregido (factor aislado y LDL ≥190 ya no excluyen SCORE2; rosuvastatina 40 mg con FGe <60 pasa de aviso a contraindicación; diálisis con tratamiento previo tiene plan específico). Las 101 pruebas iniciales de la auditoría se ejecutaron también contra el código anterior: 48 fallaban, lo que confirma que detectan los defectos corregidos. Detalle de hallazgos en [audit-2026-12.md](audit-2026-12.md).
 
 ## Comprobación de interfaz
 
@@ -13,6 +13,8 @@ Se comprobaron navegación y conservación de edad/LDL al editar, ejemplo fictic
 Casos de seguridad del flujo: basal desconocido con LDL actual 50 mg/dL en prevención secundaria mantiene el objetivo sin verificar y suspende estimaciones; intolerancia completa excluye estatinas; la contradicción con una pauta estatínica permanece visible en resultados; objetivo cumplido no muestra el catálogo como intensificación; embarazo, hepatopatía activa y diálisis suspenden opciones y simulación; los datos incompletos permiten consultar el resultado parcial sin desbloquear fármacos. El simulador empieza sin selección y la combinación ezetimiba/bempedoico conserva su cálculo desde el basal.
 
 La revisión documental independiente del catálogo contrastó cada dosis, vía, intervalo e intensidad con los originales enlazados en el método clínico. Se corrigió la atribución de síntomas tendinosos a la ficha de Nilemdo: el aviso enlazado ahora se refiere a síntomas musculares con estatinas. Esta revisión se limita al contenido añadido, no acredita vigencia integral ni validación clínica externa.
+
+Tras la auditoría se comprobó el build de producción en Chromium (1280 × 900 y 390 × 844): opciones de rosuvastatina deshabilitadas con FGe 25 y sin seleccionarse al forzar el clic; avisos de VIH y de simvastatina 40 mg + ácido bempedoico en pantalla y en la nota; copia al portapapeles idéntica a la nota; aviso de formato ambiguo al escribir «1.200»; PA diastólica 112 mmHg → riesgo alto; Lp(a) 450 nmol/L con aviso de valor muy elevado; sin desbordamiento horizontal ni errores de página; y recarga sin conexión servida por el *service worker*.
 
 ## Pruebas automatizadas
 
@@ -30,12 +32,13 @@ Ejecutar `npm test`. Las pruebas usan casos sintéticos. Cubren:
 - Lp(a) en cada unidad, valores exactos de umbral, ausencia de conversión o reclasificación automática.
 - Combinaciones farmacológicas publicadas, no suma de efectos ni reconstrucción del basal.
 - Suspensión de la ruta en situaciones especiales; intolerancia completa; objetivo ya alcanzado; SCA.
-- Entrada numérica con coma decimal y rechazo de notaciones ambiguas.
+- Entrada numérica con coma decimal y rechazo de notaciones ambiguas, incluido el separador de miles («1.200»).
+- Auditoría 02/12/2026: contraindicaciones renales de rosuvastatina en los límites 30 y 60; simvastatina con VIH y con ácido bempedoico; pitavastatina y pravastatina; diálisis (iniciar frente a mantener); PA diastólica 109/110; factor aislado como suelo con SCORE2 ≥20 %; objetivo conjunto con basal 110 y reducción exacta del 50 % con decimales; respuesta observada menor que la esperada o LDL actual mayor que el basal; SCA sin tratamiento previo con basal 100/110; hueco de diabetes de la tabla 3; Lp(a) 180/430; SCORE2 manual 1,996/9,996/19,996 %; control al cambiar a «mantener»; aviso de cortes por edad; copia al portapapeles con y sin Clipboard API.
 - Presentación de opciones: filtros de intolerancia en todos los componentes, selección incompatible sin sustitución automática, catálogo vacío con bloqueos o datos pendientes, y consulta educativa con objetivo cumplido o indicación de hábitos.
 
 ## Qué queda fuera de estas pruebas
 
-No prueban que un paciente real haya sido clasificado correctamente a partir de su historia, la integridad de la historia aportada, la eficacia individual de una combinación, todas las fichas técnicas, las interacciones completas o la elegibilidad de financiación. Las pruebas de SCORE2 comprueban la implementación de las ecuaciones publicadas; no validan el modelo en población española ni resuelven la discrepancia de escalas del suplemento de SCORE2-OP descrita en el método clínico.
+Los porcentajes de la figura 2 y las clases de recomendación de 2025 no pudieron recontrastarse el 02/12/2026 porque la fuente no fue accesible; las pruebas bloquean los valores vigentes, pero no los validan. No prueban que un paciente real haya sido clasificado correctamente a partir de su historia, la integridad de la historia aportada, la eficacia individual de una combinación, todas las fichas técnicas, las interacciones completas o la elegibilidad de financiación. Las pruebas de SCORE2 comprueban la implementación de las ecuaciones publicadas; no validan el modelo en población española ni resuelven la discrepancia de escalas del suplemento de SCORE2-OP descrita en el método clínico.
 
 ## Revisión clínica antes de uso asistencial
 

@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
-import { parseNumber } from '../clinical/format';
+import { isAmbiguousThousands, parseNumber } from '../clinical/format';
 import type { RxOption } from '../clinical/note';
 export function Icon({ name, size = 20 }: { name: string; size?: number }) {
   const paths: Record<string, ReactNode> = {
@@ -30,7 +30,7 @@ export function NumberField({ label, value, onChange, unit, hint, min = 0, max =
   const parsed = parseNumber(raw);
   const partialDecimal = !integer && focused && /^\d+[.,]$/.test(raw.trim());
   const invalid = !!error || (parsed !== null && !partialDecimal && (!Number.isFinite(parsed) || parsed < min || parsed > max || (integer && !Number.isInteger(parsed))));
-  const message = error || (invalid ? `Valor válido: ${min}–${max}${integer ? ', sin decimales' : ''}.` : hint);
+  const message = error || (invalid ? (isAmbiguousThousands(raw) ? 'Formato ambiguo: escribe el número sin separador de miles (p. ej., 1200) o con 1–2 decimales.' : `Valor válido: ${min}–${max}${integer ? ', sin decimales' : ''}.`) : hint);
   return <div className="field"><label htmlFor={id}>{label}</label><div className={`input-wrap ${invalid ? 'invalid' : ''}`}>
     <input id={id} type="text" inputMode={integer ? 'numeric' : 'decimal'} value={raw} placeholder={placeholder} autoComplete="off" aria-invalid={invalid} aria-describedby={message ? `${id}-hint` : undefined}
       onFocus={() => setFocused(true)}
@@ -55,9 +55,15 @@ export function Notice({ children, tone = 'info' }: { children: ReactNode; tone?
 export function Source({ children, href = 'https://doi.org/10.1093/eurheartj/ehaf190' }: { children: ReactNode; href?: string }) {
   return <a className="source" href={href} target="_blank" rel="noopener noreferrer">{children}<Icon name="external" size={12}/></a>;
 }
-/** Dose picker: one pressed chip at most; pressing it again clears the choice. */
-export function Chips({ options, value, onPick }: { options: readonly RxOption[]; value: string | null; onPick: (id: string | null) => void }) {
-  return <div className="chips">{options.map(o => <button type="button" key={o.id} className="chip" aria-pressed={value === o.id}
-    aria-label={`${o.drug} ${o.dose}${o.group === 'high' ? ', alta intensidad' : o.group === 'moderate' ? ', intensidad moderada' : ''}`}
-    onClick={() => onPick(value === o.id ? null : o.id)}>{o.dose}{o.group === 'high' && <small>alta</small>}</button>)}</div>;
+/** Dose picker: one pressed chip at most; pressing it again clears the choice. A contraindicated option is shown
+    disabled with its reason and can only be cleared, never picked. */
+export function Chips({ options, value, onPick, blockedReason }: { options: readonly RxOption[]; value: string | null; onPick: (id: string | null) => void; blockedReason?: (id: string) => string | null }) {
+  return <div className="chips">{options.map(o => {
+    const reason = blockedReason?.(o.id) ?? null;
+    const label = `${o.drug} ${o.dose}${o.group === 'high' ? ', alta intensidad' : o.group === 'moderate' ? ', intensidad moderada' : ''}`;
+    return <button type="button" key={o.id} className={`chip${reason ? ' blocked' : ''}`} aria-pressed={value === o.id}
+      aria-disabled={reason && value !== o.id ? true : undefined} title={reason ?? undefined}
+      aria-label={reason ? `${label}. No disponible: ${reason}` : label}
+      onClick={() => { if (value === o.id) onPick(null); else if (!reason) onPick(o.id); }}>{o.dose}{o.group === 'high' && <small>alta</small>}{reason && <small>contraindicada</small>}</button>;
+  })}</div>;
 }

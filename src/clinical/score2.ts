@@ -65,9 +65,15 @@ export function calculateScore2Exact(p: Score2Input): number {
 export function calculateScore2(p: Score2Input): number {
   return Math.round(calculateScore2Exact(p) * 10) / 10;
 }
+const band = (v: number) => (v >= 20 ? 3 : v >= 10 ? 2 : v >= 2 ? 1 : 0);
+/** A SCORE2 typed by the clinician, to at most 2 decimals, never shown on the other side of a 2/10/20 % cutoff
+    (1.996 is shown as 1.99, not 2). Classification always uses the value as entered. */
+export function displayManualScore(value: number): number {
+  const r2 = Math.round(value * 100) / 100;
+  return band(r2) === band(value) ? r2 : Math.floor(value * 100) / 100;
+}
 /** Round SCORE2 to 1 decimal unless rounding crosses a 2/10/20 % cutoff, in which case keep 2 decimals without crossing. */
 export function displayScore2(exact: number): number {
-  const band = (v: number) => (v >= 20 ? 3 : v >= 10 ? 2 : v >= 2 ? 1 : 0);
   const targetBand = band(exact);
   const r1 = Math.round(exact * 10) / 10;
   if (band(r1) === targetBand) return r1;

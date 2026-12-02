@@ -1,11 +1,13 @@
 import type { InputProps } from './RiskAssessment';
 import type { RiskResult } from '../clinical/types';
-import type { TargetResult } from '../clinical/targets';
+import { validLdl, type TargetResult } from '../clinical/targets';
 import { treatmentThreshold } from '../clinical/thresholds';
 import { treatmentOptions, treatmentPlan } from '../clinical/medications';
 import { DRUG_GROUPS, DRUGS_REVIEWED, drugSource, type DrugGroup, type DrugGroupId } from '../clinical/drugs';
 import { Check, Chips, Icon, Notice, Source } from './ui';
 import { BA_OPTION, EZE_OPTION, PCSK9_OPTIONS, STATIN_OPTIONS, type NoteChoices, type RxOption } from '../clinical/note';
+import { rxContraindication } from '../clinical/safety';
+import type { ClinicalInput } from '../clinical/types';
 
 export function TreatmentInputs({ data: d, update }: InputProps) {
   return <section className="card">
@@ -14,6 +16,8 @@ export function TreatmentInputs({ data: d, update }: InputProps) {
       <div className="field"><label htmlFor="tolerance">Tolerancia a estatinas</label><select id="tolerance" value={d.tolerance} onChange={e => update({ tolerance: e.target.value as typeof d.tolerance })}><option value="full">Toleradas / sin intolerancia conocida</option><option value="partial">Intolerancia parcial</option><option value="none">Intolerancia completa confirmada</option></select></div>
       {d.onTreatment && <div className="field"><label htmlFor="therapy">Pauta actual</label><select id="therapy" value={d.therapy} onChange={e => update({ therapy: e.target.value as typeof d.therapy })}><option value="unknown">Por revisar</option><option value="statin">Estatina</option><option value="statin-eze">Estatina + ezetimiba</option><option value="statin-eze-pcsk9">Estatina + ezetimiba + alirocumab/evolocumab</option><option value="other">Otra pauta / combinación</option></select><small>Describe los grupos actuales; las dosis concretas se revisan con la medicación del paciente.</small></div>}
     </div>
+    <h3 className="subheading">Antecedentes que matizan la pauta</h3>
+    <Check label="Gota o hiperuricemia" detail="No bloquea ningún fármaco: añade la precaución de ficha técnica si se elige ácido bempedoico." checked={d.gout} onChange={gout => update({ gout })}/>
     <h3 className="subheading">Situaciones que requieren otra valoración</h3>
     <Check label="Embarazo" checked={d.pregnancy} onChange={pregnancy => update({ pregnancy })}/>
     <Check label="Lactancia" checked={d.lactation} onChange={lactation => update({ lactation })}/>
@@ -23,13 +27,13 @@ export function TreatmentInputs({ data: d, update }: InputProps) {
   </section>;
 }
 
-type Pick = { choices: NoteChoices; onChange: (patch: Partial<NoteChoices>) => void };
+type Pick = { choices: NoteChoices; onChange: (patch: Partial<NoteChoices>) => void; data?: ClinicalInput };
 /* The concrete prescriptions for one catalogue entry, and how picking one writes into the note choices. */
-function rxFor(id: DrugGroupId, name: string, { choices: c, onChange }: Pick): { options: readonly RxOption[]; value: string | null; onPick: (v: string | null) => void } {
+function rxFor(id: DrugGroupId, name: string, { choices: c, onChange, data }: Pick): { options: readonly RxOption[]; value: string | null; onPick: (v: string | null) => void; blockedReason?: (id: string) => string | null } {
   if (id === 'eze') return { options: [EZE_OPTION], value: c.eze ? EZE_OPTION.id : null, onPick: v => onChange({ eze: !!v }) };
   if (id === 'ba') return { options: [BA_OPTION], value: c.ba ? BA_OPTION.id : null, onPick: v => onChange({ ba: !!v }) };
   if (id === 'pcsk9') return { options: PCSK9_OPTIONS.filter(o => o.drug === name), value: c.pcsk9, onPick: pcsk9 => onChange({ pcsk9 }) };
-  return { options: STATIN_OPTIONS.filter(o => o.group === id && o.drug === name), value: c.statin, onPick: statin => onChange({ statin }) };
+  return { options: STATIN_OPTIONS.filter(o => o.group === id && o.drug === name), value: c.statin, onPick: statin => onChange({ statin }), blockedReason: data ? (optionId => rxContraindication(optionId, data)) : undefined };
 }
 
 export function DrugOptions({ groups, pick }: { groups: readonly DrugGroupId[]; pick?: Pick }) {
@@ -52,7 +56,7 @@ export function DrugOptions({ groups, pick }: { groups: readonly DrugGroupId[]; 
 
 /** part='plan': indication and therapeutic route (Resultado). part='catalogue': every drug and dose for reference (Pauta). */
 export function TreatmentAlgorithm({ data: d, target, risk, part }: InputProps & { target: TargetResult | null; risk: RiskResult; part: 'plan' | 'catalogue' }) {
-  const indication = treatmentThreshold(risk.category, d.baseline, d.secondary, { age: d.age, hiv: d.hiv, cardiotoxicity: d.cardiotoxicity });
+  const indication = treatmentThreshold(risk.category, d.baseline, d.secondary, { age: d.age, hiv: d.hiv, cardiotoxicity: d.cardiotoxicity, onTreatment: d.onTreatment });
   const plan = treatmentPlan(d, target, risk.category);
   const options = treatmentOptions(d, target, risk.category);
   if (part === 'catalogue') return plan.blocked ? null : <section className="card compact"><details><summary>Catálogo completo de fármacos y dosis <span>Referencia</span></summary><div className="details-body">
@@ -63,7 +67,7 @@ export function TreatmentAlgorithm({ data: d, target, risk, part }: InputProps &
   return <>
     <section className="card">
       <div className="section-heading"><div className="icon-box"><Icon name="layers"/></div><div><h2>Ruta terapéutica</h2><p>Indicación según la guía. Combinación, fármaco y dosis se eligen en «Pauta».</p></div></div>
-      {!plan.blocked && <div className={`indication ${indication.level}`}><span className="eyebrow">{d.onTreatment ? 'Indicación según situación basal' : '¿Cuándo iniciar?'}</span><h3>{indication.title}</h3><p>{indication.detail}</p><span className="pill">{indication.strength}</span></div>}
+      {!plan.blocked && <div className={`indication ${indication.level}`}><span className="eyebrow">{!d.onTreatment ? '¿Cuándo iniciar?' : validLdl(d.baseline) ? 'Indicación según situación basal' : 'Paciente ya tratado'}</span><h3>{indication.title}</h3><p>{indication.detail}</p><span className="pill">{indication.strength}</span></div>}
       {d.tolerance === 'none' && d.onTreatment && ['statin', 'statin-eze', 'statin-eze-pcsk9'].includes(d.therapy) && <Notice tone="warning">La pauta marcada incluye estatina y la tolerancia indica intolerancia completa. Revisa estos datos antes de decidir.</Notice>}
       <h3 className="spaced">{plan.title}</h3>
       <ol className="plan-list">{plan.steps.map((step, n) => <li key={step}><span>{n + 1}</span><p>{step}</p></li>)}</ol>

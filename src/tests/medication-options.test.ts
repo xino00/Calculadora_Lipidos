@@ -7,7 +7,7 @@ const patient = (overrides: Partial<ClinicalInput> = {}): ClinicalInput => ({ ..
 
 describe('Opciones farmacológicas sin selección automática', () => {
   it('intolerancia completa excluye todos los componentes estatínicos, también en combinaciones', () => {
-    const forbidden = ['Atorvastatina', 'Rosuvastatina', 'Simvastatina'];
+    const forbidden = ['Atorvastatina', 'Rosuvastatina', 'Simvastatina', 'Pitavastatina', 'Pravastatina'];
     const groups = treatmentOptions(patient({ tolerance: 'none' }), calculateTarget('very-high', 160, 160)).groups;
     const allComponents = [...groups, ...availableRegimens('none').flatMap(regimen => regimen.components)];
     expect(allComponents.length).toBeGreaterThan(0);
