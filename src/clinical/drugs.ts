@@ -11,7 +11,7 @@ export const DRUG_REFERENCES = [
   { id: 'ezetimibe', title: 'AEMPS · ezetimiba', detail: 'Ficha técnica Ezetrol, apartado 4.2: posología y administración.', url: 'https://cima.aemps.es/cima/dochtml/ft/65376/FT_65376.html' },
   { id: 'nilemdo', title: 'AEMPS · ácido bempedoico', detail: 'Ficha técnica Nilemdo, apartados 4.2–4.5: posología, precauciones e interacción con simvastatina.', url: 'https://cima.aemps.es/cima/dochtml/ft/1201425002/FT_1201425002.html' },
   { id: 'alirocumab', title: 'EMA · alirocumab', detail: 'Ficha técnica Praluent, apartado 4.2: pautas subcutáneas en adultos.', url: 'https://www.ema.europa.eu/en/documents/product-information/praluent-epar-product-information_en.pdf' },
-  { id: 'evolocumab', title: 'EMA · evolocumab', detail: 'Ficha técnica Repatha, apartado 4.2: pautas subcutáneas en hipercolesterolemia primaria y prevención cardiovascular.', url: 'https://www.ema.europa.eu/en/documents/product-information/repatha-epar-product-information_en.pdf' },
+  { id: 'evolocumab', title: 'AEMPS · evolocumab', detail: 'Ficha técnica Repatha, apartado 4.2: pautas subcutáneas en hipercolesterolemia primaria y prevención cardiovascular.', url: 'https://cima.aemps.es/cima/dochtml/ft/1151016002/FT_1151016002.html' },
 ] as const;
 type SourceId = typeof DRUG_REFERENCES[number]['id'];
 export interface DrugOption {

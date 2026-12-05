@@ -4,7 +4,7 @@ import { DRUG_GROUPS, type DrugGroupId, type DrugOption } from './drugs';
 import { format, formatForThreshold } from './format';
 import { interpretLpa } from './lpa';
 import { dialysisGuidance, hasSpecialBlock, selectedRegimen, specialBlockLabels, type RegimenId } from './medications';
-import { rxAlerts, rxContraindication, type SafetyData } from './safety';
+import { rxAlerts, rxBlockReason, type SafetyData } from './safety';
 
 /* Concrete prescriptions the clinician can pick for the note. Every drug and dose
    here must exist in DRUG_GROUPS (checked in tests); nothing is chosen automatically. */
@@ -82,11 +82,11 @@ export function applyRegimen(c: NoteChoices, components: readonly DrugGroupId[])
 
 type ChoiceData = ClinicalInput['tolerance'] | (Pick<ClinicalInput, 'tolerance'> & Partial<SafetyData> & Partial<Pick<ClinicalInput, 'pregnancy' | 'lactation' | 'activeLiver' | 'dialysis'>>);
 const asData = (x: ChoiceData): Pick<ClinicalInput, 'tolerance'> & Partial<SafetyData> => typeof x === 'string' ? { tolerance: x } : x;
-/** The statin that can reach the note: none with complete intolerance or a contraindication shown by the entered data. */
+/** The statin that can reach the note: none with complete intolerance or a dose blocked by the safety checks. */
 export function usableStatin(c: Pick<NoteChoices, 'statin'>, x: ChoiceData): string | null {
   const d = asData(x);
   if (d.tolerance === 'none' || !c.statin) return null;
-  return rxContraindication(c.statin, d) ? null : c.statin;
+  return rxBlockReason(c.statin, d) ? null : c.statin;
 }
 export function missingRegimenComponents(c: NoteChoices, regimen: RegimenId | null, x: ChoiceData): DrugGroupId[] {
   const d = asData(x);
@@ -113,7 +113,7 @@ export function noteCautions(c: NoteChoices, toleranceOrData: ChoiceData): strin
   const d = asData(toleranceOrData);
   const caution = (group: DrugGroupId, name: string) => (DRUG_GROUPS[group].options as readonly DrugOption[]).find(o => o.name === name)?.caution;
   const alerts = rxAlerts(c, d);
-  const order = { contraindicated: 0, critical: 1, caution: 2 } as const;
+  const order = { contraindicated: 0, unverified: 0, critical: 1, caution: 2 } as const;
   const list = [...alerts].sort((a, b) => order[a.level] - order[b.level]).map(a => a.text);
   if (usableStatin(c, d) === 'rosuva-40') list.splice(alerts.filter(a => a.level !== 'caution').length, 0, caution('high', 'Rosuvastatina')!);
   if (c.ba) list.push(caution('ba', 'Ácido bempedoico')!);
@@ -121,7 +121,7 @@ export function noteCautions(c: NoteChoices, toleranceOrData: ChoiceData): strin
 }
 /** Lines for the copied note: what was left out and why, and interactions that must travel with the prescription. */
 export function noteAlertLines(c: NoteChoices, toleranceOrData: ChoiceData): string[] {
-  return rxAlerts(c, asData(toleranceOrData)).filter(a => a.note).map(a => `${a.level === 'contraindicated' ? 'Alerta' : 'Precaución'}: ${a.note}`);
+  return rxAlerts(c, asData(toleranceOrData)).filter(a => a.note).map(a => `${a.level === 'contraindicated' ? 'Alerta' : a.level === 'unverified' ? 'Pendiente' : 'Precaución'}: ${a.note}`);
 }
 
 export function buildNote(
