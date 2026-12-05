@@ -1,16 +1,16 @@
 import type { ClinicalInput } from './types';
-import { format } from './format';
+import { formatForThreshold } from './format';
 
 /* Technical-sheet checks the app can make with the data it has. Wording follows CIMA (AEMPS),
    sections 4.2–4.6, contrasted on 02/12/2026. Not an exhaustive interaction checker. */
 
-export type SafetyData = Pick<ClinicalInput, 'tolerance' | 'ckd' | 'egfr' | 'hiv' | 'gout'>;
-export type AlertLevel = 'contraindicated' | 'critical' | 'caution';
+export type SafetyData = Pick<ClinicalInput, 'tolerance' | 'ckd' | 'egfr' | 'creatinineClearance' | 'hiv' | 'gout'>;
+export type AlertLevel = 'contraindicated' | 'unverified' | 'critical' | 'caution';
 export interface RxAlert {
   level: AlertLevel;
   /** Full text for the screen. */
   text: string;
-  /** Short line for the copied note; only contraindications and critical alerts carry one. */
+  /** Short line for the copied note; included for restrictions and relevant precautions. */
   note?: string;
 }
 
@@ -20,18 +20,32 @@ export function enteredEgfr(d: Partial<Pick<ClinicalInput, 'egfr'>>): number | n
   return v !== null && v !== undefined && Number.isFinite(v) && v > 0 && v <= 200 ? v : null;
 }
 
-/** A contraindication from the technical sheet that the entered data already shows, or null. The option is then
-    not offered and never reaches the note. eGFR is used as a conservative stand-in for creatinine clearance. */
-export function rxContraindication(id: string | null, d: Partial<SafetyData>): string | null {
-  if (!id) return null;
-  const egfr = enteredEgfr(d);
-  if (id.startsWith('rosuva-') && egfr !== null && egfr < 30) {
-    return 'Rosuvastatina contraindicada a cualquier dosis con aclaramiento de creatinina <30 mL/min (ficha técnica, 4.3). El FGe introducido es <30 mL/min/1,73 m²: no se ofrece; si el aclaramiento real fuera ≥30, decidir fuera de esta herramienta.';
+export const CRCL_MIN = 0.1;
+export const CRCL_MAX = 300;
+function enteredClearance(d: Partial<SafetyData>): number | null {
+  const v = d.creatinineClearance;
+  return typeof v === 'number' && Number.isFinite(v) && v >= CRCL_MIN && v <= CRCL_MAX ? v : null;
+}
+
+type RxRestriction = Pick<RxAlert, 'text'> & { level: 'contraindicated' | 'unverified' };
+function rxRestriction(id: string | null, d: Partial<SafetyData>): RxRestriction | null {
+  if (!id?.startsWith('rosuva-')) return null;
+  const clearance = enteredClearance(d);
+  if (clearance === null) {
+    return { level: 'unverified', text: 'Verifica el aclaramiento de creatinina (mL/min) antes de elegir rosuvastatina. El FGe indexado no lo sustituye.' };
   }
-  if (id === 'rosuva-40' && egfr !== null && egfr < 60) {
-    return 'Rosuvastatina 40 mg contraindicada con aclaramiento de creatinina <60 mL/min (ficha técnica, 4.3). El FGe introducido es <60 mL/min/1,73 m²: no se ofrece esta dosis.';
+  if (clearance < 30) {
+    return { level: 'contraindicated', text: 'Rosuvastatina contraindicada a cualquier dosis con aclaramiento de creatinina <30 mL/min (ficha técnica, 4.3).' };
+  }
+  if (id === 'rosuva-40' && clearance < 60) {
+    return { level: 'contraindicated', text: 'Rosuvastatina 40 mg contraindicada con aclaramiento de creatinina <60 mL/min (ficha técnica, 4.3).' };
   }
   return null;
+}
+
+/** Missing data prevents selection without implying a confirmed contraindication. */
+export function rxBlockReason(id: string | null, d: Partial<SafetyData>): string | null {
+  return rxRestriction(id, d)?.text ?? null;
 }
 
 const SHORT_NAME: Record<string, string> = {
@@ -44,13 +58,21 @@ export function rxAlerts(c: { statin: string | null; ba: boolean }, d: Partial<S
   const list: RxAlert[] = [];
   const egfr = enteredEgfr(d);
   const statin = d.tolerance === 'none' ? null : c.statin;
-  const blocked = rxContraindication(statin, d);
+  const clearance = enteredClearance(d);
+  const blocked = rxRestriction(statin, d);
   if (statin && blocked) {
-    list.push({ level: 'contraindicated', text: blocked, note: `${statinLabel(statin)} no incluida en el plan: contraindicada con el FGe introducido (${egfr !== null ? `${format(egfr)} mL/min/1,73 m²` : 'ver ficha'}).` });
+    const reason = clearance === null
+      ? 'falta verificar el aclaramiento de creatinina (mL/min); el FGe indexado no lo sustituye'
+      : `contraindicada con el aclaramiento de creatinina introducido (${formatForThreshold(clearance, [30, 60])} mL/min)`;
+    list.push({ ...blocked, note: `${statinLabel(statin)} no incluida en el plan: ${reason}.` });
   }
   const usable = blocked ? null : statin;
-  if (usable && usable.startsWith('rosuva-') && egfr !== null && egfr < 60) {
-    list.push({ level: 'caution', text: 'Rosuvastatina con FGe <60: si el aclaramiento de creatinina es <60 mL/min, la ficha técnica recomienda iniciar con 5 mg (4.2).' });
+  if (usable?.startsWith('rosuva-') && clearance !== null && clearance < 60) {
+    list.push({
+      level: 'caution',
+      text: 'Rosuvastatina con aclaramiento de creatinina de 30 a <60 mL/min: si se inicia, la ficha técnica recomienda 5 mg (4.2).',
+      note: 'Rosuvastatina con aclaramiento de 30 a <60 mL/min: si se inicia, se recomiendan 5 mg según ficha técnica.',
+    });
   }
   if (usable?.startsWith('simva-') && egfr !== null && egfr < 30) {
     list.push({ level: 'caution', text: 'Simvastatina con FGe <30: con aclaramiento de creatinina <30 mL/min, la ficha técnica pide considerar cuidadosamente dosis >10 mg/día y administrarlas con precaución (4.2).' });

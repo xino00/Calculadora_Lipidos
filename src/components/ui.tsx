@@ -64,6 +64,6 @@ export function Chips({ options, value, onPick, blockedReason }: { options: read
     return <button type="button" key={o.id} className={`chip${reason ? ' blocked' : ''}`} aria-pressed={value === o.id}
       aria-disabled={reason && value !== o.id ? true : undefined} title={reason ?? undefined}
       aria-label={reason ? `${label}. No disponible: ${reason}` : label}
-      onClick={() => { if (value === o.id) onPick(null); else if (!reason) onPick(o.id); }}>{o.dose}{o.group === 'high' && <small>alta</small>}{reason && <small>contraindicada</small>}</button>;
+      onClick={() => { if (value === o.id) onPick(null); else if (!reason) onPick(o.id); }}>{o.dose}{o.group === 'high' && <small>alta</small>}{reason && <small>no disponible</small>}</button>;
   })}</div>;
 }

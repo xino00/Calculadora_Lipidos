@@ -8,7 +8,7 @@ import { REVIEWED } from './clinical/references';
 import { RiskAssessment, RiskModifiers, ScoreInputs } from './components/RiskAssessment';
 import { LipidInputs, TargetDetails } from './components/LipidInputs';
 import { LpaAssessment, LpaDetails } from './components/LpaAssessment';
-import { TreatmentAlgorithm, TreatmentInputs } from './components/TreatmentAlgorithm';
+import { RosuvastatinClearanceField, TreatmentAlgorithm, TreatmentInputs } from './components/TreatmentAlgorithm';
 import { ResultsPanel } from './components/ResultsPanel';
 import { LdlNomogram } from './components/LdlNomogram';
 import { Icon, Notice } from './components/ui';
@@ -229,13 +229,14 @@ export default function App() {
         </section>}
 
         {screen === 'treatment' && <section className="result-page treatment-page" aria-label="Elegir pauta">
+          {target && !hasSpecialBlock(data) && data.tolerance !== 'none' && <section className="card compact"><RosuvastatinClearanceField data={data} update={update}/></section>}
           {target ? <LdlNomogram data={data} risk={risk} target={target} selected={regimen} onSelect={setRegimen} choices={note} onChoices={changeNote}/>
             : <Notice tone="warning">Completa la estratificación del riesgo para comparar combinaciones. Puedes elegir la pauta directamente en «Nota».</Notice>}
           <TreatmentAlgorithm data={data} update={update} risk={risk} target={target} part="catalogue"/>
         </section>}
 
         {screen === 'note' && <section className="result-page" aria-label="Nota para la historia">
-          <NotePage data={data} risk={risk} target={target} choices={note} onChange={changeNote} regimen={regimen} noteText={noteText} onCopy={copyNote} status={noteStatus}/>
+          <NotePage data={data} risk={risk} target={target} choices={note} onChange={changeNote} update={update} regimen={regimen} noteText={noteText} onCopy={copyNote} status={noteStatus}/>
         </section>}
 
         <div className="input-actions step-bar">

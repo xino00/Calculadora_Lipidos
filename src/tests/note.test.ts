@@ -66,7 +66,7 @@ describe('Nota para la historia: texto', () => {
     expect(note).toContain('Comentario: revisar adherencia');
   });
   it('avisos de ficha técnica: rosuvastatina 40 mg y ácido bempedoico', () => {
-    expect(noteCautions({ ...EMPTY_NOTE, statin: 'rosuva-40' }, 'full')[0]).toMatch(/^40 mg/);
+    expect(noteCautions({ ...EMPTY_NOTE, statin: 'rosuva-40' }, { tolerance: 'full', creatinineClearance: 90 })[0]).toMatch(/^40 mg/);
     expect(noteCautions({ ...EMPTY_NOTE, ba: true }, 'full')[0]).toMatch(/simvastatina/);
     expect(noteCautions({ ...EMPTY_NOTE, statin: 'rosuva-40' }, 'none')).toEqual([]);
   });
@@ -101,11 +101,11 @@ describe('Nota para la historia: texto', () => {
     const note = buildNote(example, risk, target, partial, false, 'high-eze');
     expect(note).toContain('Plan (borrador incompleto): falta concretar estatina de alta intensidad; seleccionado: ezetimiba 10 mg/24 h v.o.');
   });
-  it('E17: avisos contextuales de rosuvastatina con FGe <30/<60 y simvastatina 40 mg + bempedoico', () => {
-    const ckd24 = { tolerance: 'full' as const, ckd: true, egfr: 24 };
+  it('E17: avisos contextuales de rosuvastatina con aclaramiento <30/<60 y simvastatina 40 mg + bempedoico', () => {
+    const ckd24 = { tolerance: 'full' as const, ckd: true, egfr: 24, creatinineClearance: 24 };
     expect(noteCautions({ ...EMPTY_NOTE, statin: 'rosuva-10' }, ckd24).some(t => t.includes('<30 mL/min'))).toBe(true);
-    const ckd52 = { tolerance: 'full' as const, ckd: true, egfr: 52 };
-    // Since the P0.1 audit fix, 40 mg with eGFR <60 is a contraindication (first, blocking), not a renal note.
+    const ckd52 = { tolerance: 'full' as const, ckd: true, egfr: 52, creatinineClearance: 52 };
+    // The 40 mg block uses clearance, not indexed eGFR.
     expect(noteCautions({ ...EMPTY_NOTE, statin: 'rosuva-40' }, ckd52)[0]).toMatch(/^Rosuvastatina 40 mg contraindicada/);
     expect(noteCautions({ ...EMPTY_NOTE, statin: 'simva-40', ba: true }, 'full').some(t => t.startsWith('Simvastatina 40 mg + ácido bempedoico'))).toBe(true);
   });
