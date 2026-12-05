@@ -58,8 +58,8 @@ describe('P0.1 Rosuvastatina y aclaramiento de creatinina (ficha técnica 4.2–
     expect(text).toContain('Alerta: rosuvastatina 40 mg no incluida en el plan: contraindicada con el aclaramiento de creatinina introducido (25 mL/min).');
     expect(text).toContain('Plan (borrador incompleto): falta concretar estatina de alta intensidad');
   });
-  it('Aclaramiento 30–<60: dosis menores permitidas, con recomendación de inicio en pantalla y en la nota', () => {
-    const d = secondary({ creatinineClearance: 45 });
+  it('Aclaramiento 30–<60: puede mantener 20 mg ya tolerados y recuerda que la dosis inicial sería 5 mg', () => {
+    const d = secondary({ creatinineClearance: 45, onTreatment: true, current: 70, therapy: 'statin' });
     expect(chosenDrugs({ ...EMPTY_NOTE, statin: 'rosuva-20' }, d).map(o => o.id)).toEqual(['rosuva-20']);
     expect(noteCautions({ ...EMPTY_NOTE, statin: 'rosuva-20' }, d).some(t => t.includes('recomienda 5 mg'))).toBe(true);
     expect(note(d, { ...EMPTY_NOTE, statin: 'rosuva-20' })).toContain('si se inicia, se recomiendan 5 mg');
@@ -77,9 +77,10 @@ describe('P0.1 Rosuvastatina y aclaramiento de creatinina (ficha técnica 4.2–
 
 describe('P0.2 Ácido bempedoico (CIMA Nilemdo 4.2–4.6)', () => {
   it('simvastatina 40 mg + bempedoico: aviso crítico en pantalla y en la nota copiada (40 mg solo por excepción; >40 contraindicado)', () => {
-    const c = { ...EMPTY_NOTE, statin: 'simva-40', ba: true };
-    expect(noteCautions(c, 'full')[0]).toMatch(/^Simvastatina 40 mg \+ ácido bempedoico/);
-    expect(note(secondary(), c)).toContain('Precaución: Simvastatina 40 mg con ácido bempedoico: solo bajo la excepción de ficha técnica (habitual ≤20 mg/día).');
+    const c = { ...EMPTY_NOTE, statin: 'simva-40', ba: true, simvastatin40BempedoicVerified: true };
+    const d = secondary({ onTreatment: true, current: 84, therapy: 'statin' });
+    expect(noteCautions(c, d)[0]).toMatch(/^Simvastatina 40 mg \+ ácido bempedoico/);
+    expect(note(d, c)).toContain('Precaución: Simvastatina 40 mg con ácido bempedoico: solo bajo la excepción de ficha técnica (habitual ≤20 mg/día).');
   });
   it('simvastatina 20 mg + bempedoico no genera alerta de interacción', () => {
     expect(noteAlertLines({ ...EMPTY_NOTE, statin: 'simva-20', ba: true }, 'full')).toEqual([]);
