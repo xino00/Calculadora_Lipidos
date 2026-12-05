@@ -6,7 +6,7 @@ import { treatmentOptions, treatmentPlan } from '../clinical/medications';
 import { DRUG_GROUPS, DRUGS_REVIEWED, drugSource, type DrugGroup, type DrugGroupId } from '../clinical/drugs';
 import { Check, Chips, Icon, Notice, NumberField, Source } from './ui';
 import { BA_OPTION, EZE_OPTION, PCSK9_OPTIONS, STATIN_OPTIONS, type NoteChoices, type RxOption } from '../clinical/note';
-import { CRCL_MIN, CRCL_MAX, rxBlockReason } from '../clinical/safety';
+import { CRCL_MIN, CRCL_MAX, TAR_REVIEW_STATINS, rxBlockReason } from '../clinical/safety';
 import type { ClinicalInput } from '../clinical/types';
 
 export function RosuvastatinClearanceField({ data, update }: InputProps) {
@@ -40,11 +40,41 @@ function rxFor(id: DrugGroupId, name: string, { choices: c, onChange, data }: Pi
   if (id === 'eze') return { options: [EZE_OPTION], value: c.eze ? EZE_OPTION.id : null, onPick: v => onChange({ eze: !!v }) };
   if (id === 'ba') return { options: [BA_OPTION], value: c.ba ? BA_OPTION.id : null, onPick: v => onChange({ ba: !!v }) };
   if (id === 'pcsk9') return { options: PCSK9_OPTIONS.filter(o => o.drug === name), value: c.pcsk9, onPick: pcsk9 => onChange({ pcsk9 }) };
-  return { options: STATIN_OPTIONS.filter(o => o.group === id && o.drug === name), value: c.statin, onPick: statin => onChange({ statin }), blockedReason: data ? (optionId => rxBlockReason(optionId, data)) : undefined };
+  return { options: STATIN_OPTIONS.filter(o => o.group === id && o.drug === name), value: c.statin, onPick: statin => onChange({ statin }), blockedReason: data ? (optionId => rxBlockReason(optionId, data, c)) : undefined };
+}
+
+/** Explicit, case-local review rather than inferring uncollected interactions or previous doses. */
+export function RxVerifications({ choices, onChange, data, showRosuvastatin = true, showSimvastatin = true }: Pick & { showRosuvastatin?: boolean; showSimvastatin?: boolean }) {
+  if (!data || data.tolerance === 'none') return null;
+  return <>
+    {showRosuvastatin && data.hiv && (choices.action !== 'keep' || !data.onTreatment)
+      && <label className="field">
+        <span>Compatibilidad con TAR comprobada para esta dosis</span>
+        <select value={choices.tarVerifiedStatin ?? ''} onChange={e => {
+          const id = TAR_REVIEW_STATINS.find(candidate => candidate === e.currentTarget.value);
+          onChange({ tarVerifiedStatin: id ?? null });
+        }}>
+          <option value="">Pendiente de revisar el TAR</option>
+          {TAR_REVIEW_STATINS.map(id => {
+            const option = STATIN_OPTIONS.find(o => o.id === id);
+            return option ? <option value={id} key={id}>{option.drug} {option.dose}</option> : null;
+          })}
+        </select>
+        <small>Selecciona una dosis solo si has comprobado la pauta antirretroviral. La verificación no se aplica a otras dosis.</small>
+      </label>}
+    {showRosuvastatin && data.onTreatment && <Check label="Verificación para rosuvastatina 40 mg"
+      detail="Confirmo hipercolesterolemia grave y alto riesgo, 20 mg insuficientes, ausencia de contraindicaciones (incluidos origen asiático y fibratos) e interacciones (p. ej., ciclosporina), y seguimiento especializado."
+      checked={!!choices.rosuvastatin40Verified} onChange={rosuvastatin40Verified => onChange({ rosuvastatin40Verified })}/>}
+    {showSimvastatin && data.onTreatment && choices.ba && <Check label="Excepción verificada: simvastatina 40 mg con bempedoico"
+      detail="Confirmo hipercolesterolemia grave y riesgo cardiovascular elevado, objetivo no alcanzado con dosis menores y balance beneficio-riesgo favorable."
+      checked={!!choices.simvastatin40BempedoicVerified} onChange={simvastatin40BempedoicVerified => onChange({ simvastatin40BempedoicVerified })}/>}
+  </>;
 }
 
 export function DrugOptions({ groups, pick }: { groups: readonly DrugGroupId[]; pick?: Pick }) {
-  return <div className="drug-options">{groups.map(id => {
+  return <div className="drug-options">
+    {pick && <RxVerifications {...pick} showRosuvastatin={groups.includes('high')} showSimvastatin={groups.includes('moderate')}/>}
+    {groups.map(id => {
     const group: DrugGroup = DRUG_GROUPS[id];
     return <section className="drug-option" data-group={id} key={id}>
       <h3>{group.name}</h3>

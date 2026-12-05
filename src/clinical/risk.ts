@@ -20,6 +20,21 @@ export function missingScoreInputs(i: ClinicalInput): string[] {
     .filter(([value]) => value === null).map(([, label]) => label as string);
 }
 const inLimits = (value: number | null, [min, max]: readonly [number, number]) => value !== null && Number.isFinite(value) && value >= min && value <= max;
+/** A known stable FGe in confirmed CKD can establish severe organ damage in T2DM (ESC Diabetes 2023, fig. 3). */
+export function hasSevereDiabetesKidneyDamage(i: Pick<ClinicalInput, 'diabetes' | 'ckd' | 'egfr'>): boolean {
+  return i.diabetes === 'type2' && i.ckd && i.egfr !== null && Number.isFinite(i.egfr) && i.egfr > 0 && i.egfr < 45;
+}
+
+function measuredSevereFactors(i: ClinicalInput): string[] {
+  const validSbp = inLimits(i.sbp, SCORE2_LIMITS.sbp) && Number.isInteger(i.sbp);
+  const validDbp = inLimits(i.dbp, SCORE2_LIMITS.dbp) && Number.isInteger(i.dbp) && (!validSbp || i.dbp! < i.sbp!);
+  return [
+    ...(validSbp && i.sbp! >= 180 ? ['PA sistólica ≥180 mmHg: factor aislado muy elevado (tabla 3).'] : []),
+    ...(validDbp && i.dbp! >= 110 ? ['PA diastólica ≥110 mmHg: factor aislado muy elevado (tabla 3).'] : []),
+    ...(inLimits(i.totalChol, SCORE2_LIMITS.totalChol) && i.totalChol! > 310 ? ['Colesterol total >310 mg/dL: factor aislado muy elevado (tabla 3).'] : []),
+  ];
+}
+
 export function assessRisk(i: ClinicalInput): RiskResult {
   const result: RiskResult = {
     category: null, original: null, reasons: [], notices: [],
@@ -41,11 +56,11 @@ export function assessRisk(i: ClinicalInput): RiskResult {
   if (i.imaging) add('very-high', 'Aterosclerosis inequívoca en imagen según tabla 3 (incluye CAC marcadamente elevado).');
   if (i.familial === 'plus') add('very-high', 'Hipercolesterolemia familiar y otro factor mayor de riesgo.');
   if (i.familial === 'isolated') add('high', 'Hipercolesterolemia familiar sin otros factores mayores.');
-  if (i.severeRiskFactor) add('high', 'Factor aislado muy elevado: CT >310 mg/dL o PA ≥180 sistólica o ≥110 diastólica.');
   // Inclusive boundary chosen from table 4 footnote (table 3 prints >190).
   const baseline190 = validLdl(i.baseline) && i.baseline >= 190;
   if (baseline190) add('high', 'LDL-c basal ≥190 mg/dL: al menos riesgo alto (tabla 4, nota a).');
   let incomplete = false;
+  let diabetesFloorPending = false;
   if (i.ckd) {
     if (i.egfr === null || !Number.isFinite(i.egfr) || i.egfr <= 0 || i.egfr > 200) {
       result.notices.push('Falta un FG válido en la ERC conocida. La categoría puede estar infraestimada.'); incomplete = true;
@@ -60,12 +75,21 @@ export function assessRisk(i: ClinicalInput): RiskResult {
   if (i.diabetes !== 'no') {
     const durValid = i.diabetesDuration !== null && Number.isFinite(i.diabetesDuration) && i.diabetesDuration >= 0 && i.diabetesDuration <= i.age;
     const rfValid = i.diabetesRiskFactors !== null && Number.isInteger(i.diabetesRiskFactors) && i.diabetesRiskFactors >= 0 && i.diabetesRiskFactors <= 5;
-    if (i.organDamage || (rfValid && i.diabetesRiskFactors! >= 3) ||
+    const severeKidneyDamage = hasSevereDiabetesKidneyDamage(i);
+    if (severeKidneyDamage) {
+      add('very-high', 'DM2 con ERC confirmada y FGe <45 mL/min/1,73 m²: daño grave de órgano según ESC Diabetes 2023, figura 3.');
+      result.notices.push('DM2 con FGe <45 mL/min/1,73 m² estable en ERC confirmada: se aplica riesgo muy alto por daño grave de órgano, independientemente de la albuminuria (ESC Diabetes 2023, figura 3).');
+    } else if (i.organDamage || (rfValid && i.diabetesRiskFactors! >= 3) ||
       (i.diabetes === 'type1' && i.earlyType1 && durValid && i.diabetesDuration! > 20)) {
       add('very-high', 'Diabetes con lesión de órgano, ≥3 factores mayores o DM1 precoz de >20 años.');
     } else if (!durValid && rfValid && i.diabetesRiskFactors! >= 1 && !(i.diabetes === 'type1' && i.earlyType1)) {
       add('high', 'Diabetes con al menos otro factor mayor de riesgo.');
       result.notices.push('Duración de la diabetes no introducida: ya existe criterio de riesgo alto por factores mayores. Completa la duración si se conoce.');
+    } else if (durValid && i.diabetesDuration! >= 10 && !rfValid) {
+      add('high', 'Diabetes de ≥10 años: criterio de al menos riesgo alto (tabla 3).');
+      diabetesFloorPending = true;
+      incomplete = true;
+      setPending('incomplete-diabetes', 'risk');
     } else if (!durValid || !rfValid) {
       result.notices.push('Completa duración y factores de riesgo de la diabetes.'); incomplete = true;
       setPending('incomplete-diabetes', 'risk');
@@ -77,10 +101,7 @@ export function assessRisk(i: ClinicalInput): RiskResult {
       result.notices.push('Diabetes fuera de las categorías explícitas de la tabla 3. Requiere valoración específica; en DM2, consultar SCORE2-Diabetes/ESC 2023. La categoría moderada solo incluye DM1 <35 años o DM2 <50 años con <10 años de evolución y sin otros factores; si consideras la edad un factor mayor («Edad avanzada»), la tabla 3 la clasifica como riesgo alto.');
       setPending('judgement-dm', 'risk', true);
     }
-    if (i.ckd && i.egfr !== null && Number.isFinite(i.egfr) && i.egfr > 0 && i.egfr < 45 && !i.organDamage) {
-      result.notices.push('DM con FGe <45 mL/min/1,73 m²: la guía ESC Diabetes 2023 considera daño grave de órgano (riesgo muy alto) independientemente de la albuminuria. Valora si procede marcar lesión de órgano diana.');
-    }
-    result.notices.push('Se aplican los criterios de diabetes de ESC/EAS 2025, tabla 3. No se calcula ni se interpreta SCORE2-Diabetes.');
+    result.notices.push('Marco de diabetes: ESC/EAS 2025, tabla 3. Para DM2 con ERC se incorpora el criterio renal por FGe <45 de ESC Diabetes 2023; no se calcula ni se interpreta SCORE2-Diabetes.');
   }
   // Conditions with their own pathway exclude SCORE2. A markedly elevated single factor or LDL-c ≥190 only sets a
   // floor («at least high», table 3 and table 4 note a): SCORE2 still applies and may raise the category to very high.
@@ -88,6 +109,13 @@ export function assessRisk(i: ClinicalInput): RiskResult {
   const hasCondition = excludesScore || i.severeRiskFactor || baseline190;
   const historicalManual = i.scoreMode === 'manual' && i.onTreatment && i.scorePretreatment && i.historicalScoreModel !== null;
   result.scoreEligible = !excludesScore && (result.model !== null || historicalManual);
+  // An objectively documented single factor is a floor, not another SCORE2 estimate.
+  // Never reuse hidden contemporary inputs alongside a historical manually entered estimate.
+  const usesMeasuredFactors = result.scoreEligible && (i.scoreMode === 'calc' || (i.scoreConfirmed && !i.onTreatment));
+  const measuredFactors = usesMeasuredFactors ? measuredSevereFactors(i) : [];
+  if (measuredFactors.length) measuredFactors.forEach(reason => add('high', reason));
+  else if (i.severeRiskFactor) add('high', 'Factor aislado muy elevado: CT >310 mg/dL o PA ≥180 sistólica o ≥110 diastólica.');
+
   if (result.scoreEligible && result.model && i.scoreMode === 'calc') {
     const sbpValid = inLimits(i.sbp, SCORE2_LIMITS.sbp), tcValid = inLimits(i.totalChol, SCORE2_LIMITS.totalChol);
     const lipidsValid = tcValid && inLimits(i.hdl, SCORE2_LIMITS.hdl) && i.hdl! < i.totalChol!;
@@ -110,10 +138,6 @@ export function assessRisk(i: ClinicalInput): RiskResult {
     } else {
       setPending('missing-score-inputs', 'risk');
     }
-    if (sbpValid && i.sbp! >= 180) add('high', 'PA sistólica ≥180 mmHg: factor aislado muy elevado (tabla 3).');
-    const dbpValid = inLimits(i.dbp, SCORE2_LIMITS.dbp) && Number.isInteger(i.dbp) && (!sbpValid || i.dbp! < i.sbp!);
-    if (dbpValid && i.dbp! >= 110) add('high', 'PA diastólica ≥110 mmHg: factor aislado muy elevado (tabla 3).');
-    if (tcValid && i.totalChol! > 310) add('high', 'Colesterol total >310 mg/dL: factor aislado muy elevado (tabla 3).');
   }
   if (result.scoreEligible && i.scoreMode === 'manual') {
     const manualModel = (i.onTreatment && i.scorePretreatment && i.historicalScoreModel) ? i.historicalScoreModel : result.model;
@@ -145,6 +169,10 @@ export function assessRisk(i: ClinicalInput): RiskResult {
   result.category = candidates[0]?.category ?? null;
   result.reasons = candidates.map(c => c.reason);
   if (incomplete && result.category !== 'very-high') {
+    if (diabetesFloorPending) {
+      result.provisionalMinimum = 'high';
+      result.notices.push('Recuento de factores mayores pendiente: el riesgo es al menos alto de forma provisional. Completa los factores antes de fijar el objetivo; ≥3 pueden elevarlo a muy alto.');
+    }
     result.category = null;
     result.error = 'Completa los datos de diabetes/ERC antes de fijar el objetivo.';
   }
@@ -176,6 +204,8 @@ const BLOCKING = [/^No calcules SCORE2/, /^No uses SCORE2/, /^Completa/, /^SCORE
 export function pendingReason(r: RiskResult): string | null {
   if (r.category) return null;
   if (r.error && /^(Corrige|Introduce|Ámbito)/.test(r.error)) return r.error;
+  const provisional = r.notices.find(text => text.startsWith('Recuento de factores mayores pendiente:'));
+  if (provisional) return provisional;
   const notice = r.notices.find(text => BLOCKING.some(rule => rule.test(text)));
   if (notice) return notice;
   if (r.error) return r.error;
