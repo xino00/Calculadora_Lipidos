@@ -8,7 +8,7 @@ import { interpretLpa } from '../clinical/lpa';
 import { MIN_EXPECTED_STATIN_RESPONSE, REGIMENS, acsNaiveStep, availableRegimens, dialysisGuidance, observedResponse, simulateRegimen, treatmentPlan } from '../clinical/medications';
 import { DRUG_GROUPS } from '../clinical/drugs';
 import { EMPTY_NOTE, STATIN_OPTIONS, buildNote, chooseAction, chosenDrugs, defaultControl, missingRegimenComponents, noteAlertLines, noteCautions, type NoteChoices } from '../clinical/note';
-import { rxAlerts, rxContraindication } from '../clinical/safety';
+import { rxAlerts, rxBlockReason } from '../clinical/safety';
 import { formatForThreshold, isAmbiguousThousands, parseNumber } from '../clinical/format';
 import { copyText } from '../clipboard';
 
@@ -26,30 +26,43 @@ const note = (d: ClinicalInput, c: Partial<NoteChoices> = {}, regimen: Parameter
 const secondary = (o: Partial<ClinicalInput> = {}): ClinicalInput => ({ ...EMPTY, age: 62, secondary: true, baseline: 160, ...o });
 const calc = (o: Partial<ClinicalInput> = {}): ClinicalInput => ({ ...EMPTY, age: 65, scoreMode: 'calc', sex: 'male', smoker: true, sbp: 150, totalChol: 7 * MG_PER_MMOL, hdl: 1.0 * MG_PER_MMOL, region: 'high', ...o });
 
-describe('P0.1 Rosuvastatina y FGe del paso 1 (ficha técnica 4.2–4.3)', () => {
+describe('P0.1 Rosuvastatina y aclaramiento de creatinina (ficha técnica 4.2–4.3)', () => {
   it.each([
     ['rosuva-5', 29.9, true], ['rosuva-5', 30, false], ['rosuva-20', 29, true], ['rosuva-10', 45, false],
     ['rosuva-40', 59.9, true], ['rosuva-40', 60, false], ['rosuva-40', 25, true], ['atorva-80', 10, false], ['simva-40', 10, false],
-  ] as const)('%s con FGe %s → contraindicada: %s', (id, egfr, blocked) => {
-    expect(rxContraindication(id, { ckd: true, egfr }) !== null).toBe(blocked);
+  ] as const)('%s con aclaramiento %s → bloqueada: %s', (id, creatinineClearance, blocked) => {
+    expect(rxBlockReason(id, { creatinineClearance }) !== null).toBe(blocked);
   });
-  it.each([null, 0, NaN, 250])('sin FGe válido (%s) no se bloquea por función renal', egfr => {
-    expect(rxContraindication('rosuva-40', { ckd: true, egfr })).toBeNull();
+  it.each([null, undefined, -1, 0, NaN, Infinity, 301])('sin aclaramiento válido (%s), la dosis queda pendiente', creatinineClearance => {
+    const d = secondary({ ckd: true, egfr: 89, creatinineClearance });
+    const c = { ...EMPTY_NOTE, statin: 'rosuva-40', eze: true };
+    expect(rxBlockReason(c.statin, d)).toMatch(/Verifica el aclaramiento/);
+    expect(rxAlerts(c, d)[0].level).toBe('unverified');
+    expect(chosenDrugs(c, d).map(o => o.id)).toEqual(['eze-10']);
+    expect(note(d, c, 'high-eze')).toContain('Pendiente: rosuvastatina 40 mg no incluida en el plan');
+    expect(note(d, c, 'high-eze')).not.toContain('rosuvastatina 40 mg/24 h');
+  });
+  it('usa el aclaramiento con o sin ERC y nunca usa el FGe como sustituto', () => {
+    expect(rxBlockReason('rosuva-5', { ckd: false, egfr: 90, creatinineClearance: 29 })).toMatch(/contraindicada/);
+    expect(rxBlockReason('rosuva-40', { ckd: true, egfr: 25, creatinineClearance: 70 })).toBeNull();
+    expect(rxBlockReason('rosuva-5', { ckd: true, egfr: 25 })).toMatch(/Verifica/);
+    expect(rxBlockReason('atorva-40', { egfr: 90 })).toBeNull();
   });
   it('la opción contraindicada no llega al plan ni a la combinación y queda explicada en la nota', () => {
-    const d = secondary({ ckd: true, egfr: 25 });
+    const d = secondary({ ckd: true, egfr: 60, creatinineClearance: 25 });
     const c = { ...EMPTY_NOTE, statin: 'rosuva-40', eze: true };
     expect(chosenDrugs(c, d).map(o => o.id)).toEqual(['eze-10']);
     expect(missingRegimenComponents(c, 'high-eze', d)).toEqual(['high']);
     const text = note(d, c, 'high-eze');
     expect(text).not.toContain('rosuvastatina 40 mg/24 h');
-    expect(text).toContain('Alerta: rosuvastatina 40 mg no incluida en el plan: contraindicada con el FGe introducido (25 mL/min/1,73 m²).');
+    expect(text).toContain('Alerta: rosuvastatina 40 mg no incluida en el plan: contraindicada con el aclaramiento de creatinina introducido (25 mL/min).');
     expect(text).toContain('Plan (borrador incompleto): falta concretar estatina de alta intensidad');
   });
-  it('FGe 30–59: rosuvastatina ≤20 mg se permite con aviso de dosis de inicio 5 mg', () => {
-    const d = secondary({ ckd: true, egfr: 45 });
+  it('Aclaramiento 30–<60: puede mantener 20 mg ya tolerados y recuerda que la dosis inicial sería 5 mg', () => {
+    const d = secondary({ creatinineClearance: 45, onTreatment: true, current: 70, therapy: 'statin' });
     expect(chosenDrugs({ ...EMPTY_NOTE, statin: 'rosuva-20' }, d).map(o => o.id)).toEqual(['rosuva-20']);
-    expect(noteCautions({ ...EMPTY_NOTE, statin: 'rosuva-20' }, d).some(t => t.includes('iniciar con 5 mg'))).toBe(true);
+    expect(noteCautions({ ...EMPTY_NOTE, statin: 'rosuva-20' }, d).some(t => t.includes('recomienda 5 mg'))).toBe(true);
+    expect(note(d, { ...EMPTY_NOTE, statin: 'rosuva-20' })).toContain('si se inicia, se recomiendan 5 mg');
   });
   it('FGe <30: simvastatina >10 mg con precaución; pitavastatina 4 mg no recomendada (ficha técnica 4.2)', () => {
     const d = { tolerance: 'full' as const, ckd: true, egfr: 25 };
@@ -58,15 +71,16 @@ describe('P0.1 Rosuvastatina y FGe del paso 1 (ficha técnica 4.2–4.3)', () =>
     expect(rxAlerts({ statin: 'pitava-2', ba: false }, d)).toEqual([]);
   });
   it('la contraindicación aparece la primera en pantalla', () => {
-    expect(noteCautions({ ...EMPTY_NOTE, statin: 'rosuva-10' }, { tolerance: 'full', ckd: true, egfr: 20 })[0]).toMatch(/^Rosuvastatina contraindicada a cualquier dosis/);
+    expect(noteCautions({ ...EMPTY_NOTE, statin: 'rosuva-10' }, { tolerance: 'full', ckd: true, egfr: 75, creatinineClearance: 20 })[0]).toMatch(/^Rosuvastatina contraindicada a cualquier dosis/);
   });
 });
 
 describe('P0.2 Ácido bempedoico (CIMA Nilemdo 4.2–4.6)', () => {
   it('simvastatina 40 mg + bempedoico: aviso crítico en pantalla y en la nota copiada (40 mg solo por excepción; >40 contraindicado)', () => {
-    const c = { ...EMPTY_NOTE, statin: 'simva-40', ba: true };
-    expect(noteCautions(c, 'full')[0]).toMatch(/^Simvastatina 40 mg \+ ácido bempedoico/);
-    expect(note(secondary(), c)).toContain('Precaución: Simvastatina 40 mg con ácido bempedoico: solo bajo la excepción de ficha técnica (habitual ≤20 mg/día).');
+    const c = { ...EMPTY_NOTE, statin: 'simva-40', ba: true, simvastatin40BempedoicVerified: true };
+    const d = secondary({ onTreatment: true, current: 84, therapy: 'statin' });
+    expect(noteCautions(c, d)[0]).toMatch(/^Simvastatina 40 mg \+ ácido bempedoico/);
+    expect(note(d, c)).toContain('Precaución: Simvastatina 40 mg con ácido bempedoico: solo bajo la excepción de ficha técnica (habitual ≤20 mg/día).');
   });
   it('simvastatina 20 mg + bempedoico no genera alerta de interacción', () => {
     expect(noteAlertLines({ ...EMPTY_NOTE, statin: 'simva-20', ba: true }, 'full')).toEqual([]);

@@ -3,8 +3,8 @@ import { ldlCuts, type TargetResult } from './targets';
 import { DRUG_GROUPS, type DrugGroupId, type DrugOption } from './drugs';
 import { format, formatForThreshold } from './format';
 import { interpretLpa } from './lpa';
-import { dialysisGuidance, hasSpecialBlock, selectedRegimen, specialBlockLabels, type RegimenId } from './medications';
-import { rxAlerts, rxContraindication, type SafetyData } from './safety';
+import { acsHospitalStep, cardiotoxicityGuidance, dialysisGuidance, hasSpecialBlock, isActiveAcs, selectedRegimen, specialBlockLabels, type RegimenId } from './medications';
+import { rxAlerts, rxBlockReason, type RxSafetyChoices, type SafetyData } from './safety';
 
 /* Concrete prescriptions the clinician can pick for the note. Every drug and dose
    here must exist in DRUG_GROUPS (checked in tests); nothing is chosen automatically. */
@@ -39,7 +39,7 @@ export const PCSK9_OPTIONS: readonly RxOption[] = [
 
 export type NoteAction = 'start' | 'change' | 'keep';
 export const ACTION_LABEL: Record<NoteAction, string> = { start: 'Iniciar', change: 'Ajustar', keep: 'Mantener' };
-export interface NoteChoices { action: NoteAction | null; statin: string | null; eze: boolean; ba: boolean; pcsk9: string | null; control: boolean | null; comment: string }
+export interface NoteChoices extends RxSafetyChoices { action: NoteAction | null; statin: string | null; eze: boolean; ba: boolean; pcsk9: string | null; control: boolean | null; comment: string }
 export const EMPTY_NOTE: NoteChoices = { action: null, statin: null, eze: false, ba: false, pcsk9: null, control: null, comment: '' };
 
 const THERAPY_TEXT: Record<ClinicalInput['therapy'], string> = {
@@ -53,23 +53,30 @@ const MISSING_LABEL: Partial<Record<DrugGroupId, string>> = {
   pcsk9: 'alirocumab o evolocumab',
 };
 
-export function defaultAction(d: ClinicalInput, target: TargetResult | null): NoteAction {
+const absoluteOnly = (target: TargetResult | null): boolean => target?.absoluteMet === true && target.baselineUnknown;
+const provisionalFloor = (risk?: RiskResult) => risk && !risk.category ? risk.provisionalMinimum : undefined;
+const requiresStatinReview = (c: NoteChoices, d: ClinicalInput): boolean =>
+  !!c.statin && d.tolerance !== 'none' && usableStatin(c, d) === null;
+
+export function defaultAction(d: ClinicalInput, target: TargetResult | null, risk?: RiskResult): NoteAction | null {
+  if (provisionalFloor(risk)) return null;
   if (!d.onTreatment) return 'start';
+  // A verified inpatient or stable response plan must not be inferred in these situations.
+  if (isActiveAcs(d) || absoluteOnly(target)) return null;
   return target?.overall === 'met' ? 'keep' : 'change';
 }
 
 /** Changing the action resets the 4–6-week control to its default for the new action (on for start/change, off for keep). */
 export function chooseAction(c: NoteChoices, action: NoteAction): NoteChoices {
-  return { ...c, action, control: null };
+  return { ...c, action, control: null, ...(c.tarVerifiedStatin != null ? { tarVerifiedStatin: null } : {}) };
 }
 
 export function defaultControl(d: ClinicalInput, risk: RiskResult, target: TargetResult | null, c: NoteChoices): boolean {
-  if (hasSpecialBlock(d)) return false;
+  if (hasSpecialBlock(d) || provisionalFloor(risk) || requiresStatinReview(c, d)) return false;
   const drugs = chosenDrugs(c, d);
   if (d.age === null && !risk.category && drugs.length === 0) return false;
-  const action = c.action ?? defaultAction(d, target);
-  if (action === 'keep') return false;
-  return true;
+  const action = c.action ?? defaultAction(d, target, risk);
+  return action === 'start' || action === 'change';
 }
 
 /** Fit the choices to a combination picked in the nomogram: add-ons follow the combination; a statin or
@@ -82,11 +89,11 @@ export function applyRegimen(c: NoteChoices, components: readonly DrugGroupId[])
 
 type ChoiceData = ClinicalInput['tolerance'] | (Pick<ClinicalInput, 'tolerance'> & Partial<SafetyData> & Partial<Pick<ClinicalInput, 'pregnancy' | 'lactation' | 'activeLiver' | 'dialysis'>>);
 const asData = (x: ChoiceData): Pick<ClinicalInput, 'tolerance'> & Partial<SafetyData> => typeof x === 'string' ? { tolerance: x } : x;
-/** The statin that can reach the note: none with complete intolerance or a contraindication shown by the entered data. */
-export function usableStatin(c: Pick<NoteChoices, 'statin'>, x: ChoiceData): string | null {
+/** The statin that can reach the note: none with complete intolerance or a dose blocked by the safety checks. */
+export function usableStatin(c: Pick<NoteChoices, 'statin'> & RxSafetyChoices, x: ChoiceData): string | null {
   const d = asData(x);
   if (d.tolerance === 'none' || !c.statin) return null;
-  return rxContraindication(c.statin, d) ? null : c.statin;
+  return rxBlockReason(c.statin, d, c) ? null : c.statin;
 }
 export function missingRegimenComponents(c: NoteChoices, regimen: RegimenId | null, x: ChoiceData): DrugGroupId[] {
   const d = asData(x);
@@ -113,7 +120,7 @@ export function noteCautions(c: NoteChoices, toleranceOrData: ChoiceData): strin
   const d = asData(toleranceOrData);
   const caution = (group: DrugGroupId, name: string) => (DRUG_GROUPS[group].options as readonly DrugOption[]).find(o => o.name === name)?.caution;
   const alerts = rxAlerts(c, d);
-  const order = { contraindicated: 0, critical: 1, caution: 2 } as const;
+  const order = { contraindicated: 0, unverified: 0, critical: 1, caution: 2 } as const;
   const list = [...alerts].sort((a, b) => order[a.level] - order[b.level]).map(a => a.text);
   if (usableStatin(c, d) === 'rosuva-40') list.splice(alerts.filter(a => a.level !== 'caution').length, 0, caution('high', 'Rosuvastatina')!);
   if (c.ba) list.push(caution('ba', 'Ácido bempedoico')!);
@@ -121,7 +128,16 @@ export function noteCautions(c: NoteChoices, toleranceOrData: ChoiceData): strin
 }
 /** Lines for the copied note: what was left out and why, and interactions that must travel with the prescription. */
 export function noteAlertLines(c: NoteChoices, toleranceOrData: ChoiceData): string[] {
-  return rxAlerts(c, asData(toleranceOrData)).filter(a => a.note).map(a => `${a.level === 'contraindicated' ? 'Alerta' : 'Precaución'}: ${a.note}`);
+  const d = asData(toleranceOrData);
+  const lines = rxAlerts(c, d).filter(a => a.note).map(a => `${a.level === 'contraindicated' ? 'Alerta' : a.level === 'unverified' ? 'Pendiente' : 'Precaución'}: ${a.note}`);
+  const statin = usableStatin(c, d);
+  if (statin === 'rosuva-40') {
+    lines.push('Precaución: rosuvastatina 40 mg no es una dosis inicial; verificar restricciones de ficha técnica y seguimiento especializado.');
+  }
+  if (statin?.startsWith('rosuva-')) {
+    lines.push('Precaución: revisar medicación concomitante; rosuvastatina está contraindicada con ciclosporina a cualquier dosis (ficha técnica).');
+  }
+  return lines;
 }
 
 export function buildNote(
@@ -135,9 +151,11 @@ export function buildNote(
   const lines: string[] = [];
   if (example) lines.push('[Caso ficticio]');
   const prevention = d.secondary ? 'prevención secundaria' : 'prevención primaria';
+  const floor = provisionalFloor(risk);
   lines.push(risk.category
     ? `Riesgo CV: ${RISK_LABEL[risk.category].toLowerCase()} (${prevention}${risk.manual ? ', por criterio clínico' : ''})${risk.score !== null ? `; ${risk.model} ${format(risk.score, 2)} %` : ''}.`
-    : `Riesgo CV: no determinado (${prevention}).`);
+    : floor ? `Riesgo CV: al menos ${RISK_LABEL[floor].toLowerCase()} (estimación provisional; clasificación definitiva pendiente).`
+      : `Riesgo CV: no determinado (${prevention}).`);
 
   const special = specialBlockLabels(d);
   if (special.length) lines.push(`Situación especial: ${special.join(', ')}.`);
@@ -146,7 +164,7 @@ export function buildNote(
   const currentFmt = formatForThreshold(current, ldlCuts(target));
   lines.push(`LDL-c: ${current !== null ? `${currentFmt} mg/dL` : 'no introducido'}${d.onTreatment && d.baseline !== null ? ` (basal ${format(d.baseline)} mg/dL)` : !d.onTreatment && current !== null ? ' (sin tratamiento)' : ''}.`);
 
-  if (target) {
+  if (target && !floor) {
     const joint = target.operator === '≤' ? ` (umbral conjunto ≤${format(target.effectiveTarget)} mg/dL)` : '';
     const goal = `<${target.absoluteTarget} mg/dL${target.needs50 ? ' y reducción ≥50 % desde el basal' : ''}${target.absoluteTarget === 40 ? ' (opcional, IIb)' : ''}${joint}`;
     const status = target.overall === 'met' ? 'alcanzado'
@@ -154,7 +172,8 @@ export function buildNote(
         ? target.atStrictBoundary
           ? 'no alcanzado (en el umbral exacto; debe quedar por debajo)'
           : `no alcanzado${target.requiredAbsolute ? ` (faltan ${format(target.requiredAbsolute)} mg/dL)` : ''}`
-        : target.baselineUnknown ? 'sin verificar (falta LDL basal)' : 'sin verificar';
+        : absoluteOnly(target) ? 'objetivo absoluto alcanzado; reducción ≥50 % no evaluable sin LDL basal'
+          : target.baselineUnknown ? 'sin verificar (falta LDL basal)' : 'sin verificar';
     lines.push(`Objetivo: ${goal}; ${status}.`);
   }
 
@@ -166,20 +185,44 @@ export function buildNote(
   const tolerance = d.tolerance === 'partial' ? 'intolerancia parcial a estatinas' : d.tolerance === 'none' ? 'intolerancia completa a estatinas' : '';
   if (d.onTreatment || tolerance) lines.push(`Tratamiento previo: ${[d.onTreatment ? THERAPY_TEXT[d.therapy] : 'ninguno', tolerance].filter(Boolean).join('; ')}.`);
 
-  const action = c.action ?? defaultAction(d, target);
+  const action = c.action ?? defaultAction(d, target, risk);
   const drugsList = chosenDrugs(c, d);
   const drugs = drugsList.map(o => o.text).join(' + ');
   const missing = missingRegimenComponents(c, regimen, d).map(g => MISSING_LABEL[g]).filter(Boolean);
   const dialysis = dialysisGuidance(d);
+  const specialBlocked = hasSpecialBlock(d);
+  const acs = !specialBlocked ? acsHospitalStep(d, target) : null;
+  const cardio = !specialBlocked ? cardiotoxicityGuidance(d) : null;
+  const independentHiv = !specialBlocked && floor && d.hiv && !d.secondary
+    && d.age !== null && Number.isInteger(d.age) && d.age >= 40 && d.age <= 110;
+  if (acs) lines.push(acs);
+  if (cardio) lines.push(cardio);
+  if (independentHiv) lines.push(d.tolerance === 'none'
+    ? 'VIH ≥40 años en prevención primaria: la recomendación de estatina (I B) es independiente del riesgo CV y del LDL-c. Intolerancia completa confirmada: individualizar opciones y revisar el TAR.'
+    : 'VIH ≥40 años en prevención primaria: la indicación de estatina (I B) es independiente del riesgo CV y del LDL-c; comprobar interacciones con el TAR.');
+  if (!specialBlocked && d.onTreatment && absoluteOnly(target)) {
+    lines.push(acs
+      ? 'Revisar el histórico analítico en paralelo, sin supeditar a ese dato el plan hipolipemiante del ingreso.'
+      : 'Revisar el histórico analítico para identificar el LDL basal antes de decidir cambios.');
+  }
 
   if (dialysis) {
     lines.push(`Plan: ${dialysis.plan}`);
-  } else if (hasSpecialBlock(d)) {
+  } else if (specialBlocked) {
     lines.push('Plan: requiere valoración individual y revisión de fichas técnicas antes de pautar hipolipemiantes.');
+  } else if (floor) {
+    lines.push('Plan: completar la estratificación antes de fijar el objetivo y la pauta dependientes del riesgo. No se asigna una dosis definitiva.');
   } else if (d.age === null && !risk.category && !drugs) {
     lines.push('Plan: pendiente de completar la valoración.');
   } else if (missing.length > 0) {
     lines.push(`Plan (borrador incompleto): falta concretar ${missing.join(' y ')}${drugs ? `; seleccionado: ${drugs}` : ''}.`);
+  } else if (requiresStatinReview(c, d)) {
+    lines.push(`Plan (borrador incompleto): verificar la estatina seleccionada antes de fijar una pauta${drugs ? `; otros fármacos seleccionados: ${drugs}` : ''}.`);
+  } else if (!action) {
+    if (drugs) lines.push(`Plan (borrador incompleto): pauta seleccionada ${drugs}; falta indicar la acción clínica.`);
+    else lines.push(acs
+      ? 'Plan: pauta del ingreso pendiente de decisión clínica.'
+      : 'Plan: decisión pendiente de revisar el histórico y valorar la respuesta.');
   } else if (drugs) {
     lines.push(`Plan: ${action === 'start' ? 'inicio de' : action === 'change' ? 'se ajusta a' : 'se mantiene'} ${drugs}${drugs.endsWith('.') ? '' : '.'}`);
   } else if (action === 'keep') {
@@ -190,9 +233,9 @@ export function buildNote(
     lines.push('Plan: sin fármaco hipolipemiante pautado.');
   }
 
-  if (!hasSpecialBlock(d)) lines.push(...noteAlertLines(c, d));
+  if (!specialBlocked) lines.push(...noteAlertLines(c, d));
 
-  const includeControl = c.control ?? defaultControl(d, risk, target, c);
+  const includeControl = !floor && (c.control ?? defaultControl(d, risk, target, c));
   if (includeControl) lines.push('Control: perfil lipídico en 4–6 semanas.');
   const comment = c.comment.trim();
   if (comment) lines.push(`Comentario: ${comment}`);

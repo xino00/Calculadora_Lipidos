@@ -8,7 +8,7 @@ import { REVIEWED } from './clinical/references';
 import { RiskAssessment, RiskModifiers, ScoreInputs } from './components/RiskAssessment';
 import { LipidInputs, TargetDetails } from './components/LipidInputs';
 import { LpaAssessment, LpaDetails } from './components/LpaAssessment';
-import { TreatmentAlgorithm, TreatmentInputs } from './components/TreatmentAlgorithm';
+import { RosuvastatinClearanceField, TreatmentAlgorithm, TreatmentInputs } from './components/TreatmentAlgorithm';
 import { ResultsPanel } from './components/ResultsPanel';
 import { LdlNomogram } from './components/LdlNomogram';
 import { Icon, Notice } from './components/ui';
@@ -77,7 +77,14 @@ export default function App() {
     const riskChanged = (Object.keys(patch) as Array<keyof ClinicalInput>).some(k => RISK_CHANGED_KEYS.has(k));
     setData(old => {
       const next = { ...old, ...(riskChanged ? { reclassified: '' as const, reclassificationReason: '' } : {}), ...patch };
-      const hadCalcSevere = old.scoreMode === 'calc' && (
+      // A change from historical treated context must not repurpose old SCORE2 data as a current profile.
+      if (old.onTreatment && patch.onTreatment === false) {
+        Object.assign(next, { score: null, scoreConfirmed: false, historicalScoreModel: null });
+        if (old.scorePretreatment) {
+          Object.assign(next, { sex: null, smoker: null, sbp: null, dbp: null, totalChol: null, hdl: null });
+        }
+      }
+      const hadCalcSevere = old.scoreMode === 'calc' && !old.onTreatment && (
         (old.sbp !== null && Number.isFinite(old.sbp) && old.sbp >= 180 && old.sbp <= SCORE2_LIMITS.sbp[1]) ||
         (old.dbp !== null && Number.isFinite(old.dbp) && old.dbp >= 110 && old.dbp <= SCORE2_LIMITS.dbp[1]) ||
         (old.totalChol !== null && Number.isFinite(old.totalChol) && old.totalChol > 310 && old.totalChol <= SCORE2_LIMITS.totalChol[1])
@@ -89,6 +96,9 @@ export default function App() {
       }
       return next;
     });
+    if (['age', 'onTreatment', 'therapy', 'tolerance', 'hiv', 'creatinineClearance', 'pregnancy', 'lactation', 'activeLiver', 'dialysis'].some(key => key in patch)) {
+      setNote(n => ({ ...n, rosuvastatin40Verified: false, simvastatin40BempedoicVerified: false, tarVerifiedStatin: null }));
+    }
     if ('tolerance' in patch && patch.tolerance === 'none') {
       setNote(n => ({ ...n, statin: null }));
       setRegimen(r => (r && !selectedRegimen('none', r) ? null : r));
@@ -98,6 +108,7 @@ export default function App() {
       setNote(n => ({ ...n, statin: null, eze: false, ba: false, pcsk9: null }));
     }
     setCopyStatus('');
+    setNoteStatus('');
   };
 
   const assessed = assessRisk(data);
@@ -110,7 +121,7 @@ export default function App() {
     check('el LDL basal', data.baseline, 0.1, 1000);
     if (data.onTreatment) check('el LDL actual', data.current, 0.1, 1000);
     if (data.ckd) check('el filtrado glomerular', data.egfr, 0.1, 200);
-    if (data.diabetes !== 'no') { check('la duración de diabetes', data.diabetesDuration, 0, data.age || 110); check('los factores mayores', data.diabetesRiskFactors, 0, 5, true); }
+    if (!data.secondary && data.diabetes !== 'no') { check('la duración de diabetes', data.diabetesDuration, 0, data.age || 110); check('los factores mayores', data.diabetesRiskFactors, 0, 5, true); }
     if (assessed.scoreEligible && data.scoreMode === 'calc') {
       check('el colesterol total', data.totalChol, ...SCORE2_LIMITS.totalChol); check('el HDL-c', data.hdl, ...SCORE2_LIMITS.hdl); check('la PA sistólica', data.sbp, ...SCORE2_LIMITS.sbp, true); check('la PA diastólica', data.dbp, ...SCORE2_LIMITS.dbp, true);
       if (data.dbp !== null && data.sbp !== null && data.dbp >= data.sbp) list.push('Revisa la PA diastólica: debe ser menor que la sistólica.');
@@ -229,13 +240,14 @@ export default function App() {
         </section>}
 
         {screen === 'treatment' && <section className="result-page treatment-page" aria-label="Elegir pauta">
+          {target && !hasSpecialBlock(data) && data.tolerance !== 'none' && <section className="card compact"><RosuvastatinClearanceField data={data} update={update}/></section>}
           {target ? <LdlNomogram data={data} risk={risk} target={target} selected={regimen} onSelect={setRegimen} choices={note} onChoices={changeNote}/>
             : <Notice tone="warning">Completa la estratificación del riesgo para comparar combinaciones. Puedes elegir la pauta directamente en «Nota».</Notice>}
           <TreatmentAlgorithm data={data} update={update} risk={risk} target={target} part="catalogue"/>
         </section>}
 
         {screen === 'note' && <section className="result-page" aria-label="Nota para la historia">
-          <NotePage data={data} risk={risk} target={target} choices={note} onChange={changeNote} regimen={regimen} noteText={noteText} onCopy={copyNote} status={noteStatus}/>
+          <NotePage data={data} risk={risk} target={target} choices={note} onChange={changeNote} update={update} regimen={regimen} noteText={noteText} onCopy={copyNote} status={noteStatus}/>
         </section>}
 
         <div className="input-actions step-bar">

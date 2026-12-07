@@ -4,8 +4,9 @@ import type { TargetResult } from '../clinical/targets';
 import { hasSpecialBlock, selectedRegimen, specialBlockLabels, type RegimenId } from '../clinical/medications';
 import { ACTION_LABEL, PCSK9_OPTIONS, STATIN_DRUGS, STATIN_OPTIONS, chooseAction, defaultAction, defaultControl, missingRegimenComponents, noteCautions, type NoteAction, type NoteChoices } from '../clinical/note';
 import { dialysisGuidance } from '../clinical/medications';
-import { rxContraindication } from '../clinical/safety';
+import { rxBlockReason } from '../clinical/safety';
 import { Check, Chips, Icon, Notice } from './ui';
+import { RosuvastatinClearanceField, RxVerifications } from './TreatmentAlgorithm';
 
 const MISSING_TEXT: Record<string, string> = {
   high: 'estatina de alta intensidad',
@@ -13,12 +14,13 @@ const MISSING_TEXT: Record<string, string> = {
   pcsk9: 'alirocumab o evolocumab',
 };
 
-export function NotePage({ data: d, risk, target, choices: c, onChange, regimen, noteText, onCopy, status }: {
+export function NotePage({ data: d, risk, target, choices: c, onChange, update, regimen, noteText, onCopy, status }: {
   data: ClinicalInput; risk: RiskResult; target: TargetResult | null; choices: NoteChoices;
+  update: (patch: Partial<ClinicalInput>) => void;
   onChange: (patch: Partial<NoteChoices>) => void; regimen: RegimenId | null; noteText: string; onCopy: () => void; status: string;
 }) {
   const box = useRef<HTMLTextAreaElement>(null);
-  const action = c.action ?? defaultAction(d, target);
+  const action = c.action ?? defaultAction(d, target, risk);
   const control = c.control ?? defaultControl(d, risk, target, c);
   const specialBlocked = hasSpecialBlock(d);
   const specialList = specialBlockLabels(d);
@@ -49,9 +51,11 @@ export function NotePage({ data: d, risk, target, choices: c, onChange, regimen,
         {d.tolerance === 'none'
           ? <p className="caption rx-none">Intolerancia completa a estatinas: no se ofrecen estatinas.</p>
           : <fieldset className="rx-group" data-group="high"><legend>Estatina</legend>
+            <RosuvastatinClearanceField data={d} update={update}/>
+            <RxVerifications data={d} choices={c} onChange={set}/>
             {STATIN_DRUGS.map(drug => <div className="dose-row" key={drug}>
               <span className="dose-drug">{drug}</span>
-              <Chips options={STATIN_OPTIONS.filter(o => o.drug === drug)} value={c.statin} onPick={statin => set({ statin })} blockedReason={id => rxContraindication(id, d)}/>
+              <Chips options={STATIN_OPTIONS.filter(o => o.drug === drug)} value={c.statin} onPick={statin => set({ statin })} blockedReason={id => rxBlockReason(id, d, c)}/>
             </div>)}
             <p className="caption">«alta»: estatina de alta intensidad; el resto, intensidad moderada.{d.hiv && ' VIH: pitavastatina y pravastatina tienen menos interacciones con el tratamiento antirretroviral; simvastatina está contraindicada con inhibidores de la proteasa o cobicistat.'}</p>
           </fieldset>}
