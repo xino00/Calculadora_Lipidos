@@ -72,7 +72,14 @@ export function assessRisk(i: ClinicalInput): RiskResult {
       setPending('judgement-ckd60', 'risk', true);
     }
   }
-  if (i.diabetes !== 'no') {
+  if (i.diabetes !== 'no' && i.secondary) {
+    // Established ASCVD already fixes the category. Keep clinically relevant renal information
+    // without requiring diabetes-only inputs that cannot change the LDL goal.
+    if (hasSevereDiabetesKidneyDamage(i)) {
+      add('very-high', 'DM2 con ERC confirmada y FGe <45 mL/min/1,73 m²: daño grave de órgano según ESC Diabetes 2023, figura 3.');
+      result.notices.push('DM2 con FGe <45 mL/min/1,73 m² estable en ERC confirmada: criterio adicional de daño grave de órgano, independientemente de la albuminuria (ESC Diabetes 2023, figura 3).');
+    }
+  } else if (i.diabetes !== 'no') {
     const durValid = i.diabetesDuration !== null && Number.isFinite(i.diabetesDuration) && i.diabetesDuration >= 0 && i.diabetesDuration <= i.age;
     const rfValid = i.diabetesRiskFactors !== null && Number.isInteger(i.diabetesRiskFactors) && i.diabetesRiskFactors >= 0 && i.diabetesRiskFactors <= 5;
     const severeKidneyDamage = hasSevereDiabetesKidneyDamage(i);

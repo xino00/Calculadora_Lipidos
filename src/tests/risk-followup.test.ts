@@ -28,6 +28,27 @@ describe('Diabetes: riesgo mínimo provisional y daño renal grave', () => {
     expect(knownMax.notices).not.toContainEqual(expect.stringContaining('alto de forma provisional'));
   });
 
+  it.each(['type1', 'type2'] as const)('ECVA con %s: no pide duración ni factores para fijar el objetivo', diabetes => {
+    const d = dm({ secondary: true, diabetes, diabetesDuration: null, diabetesRiskFactors: null });
+    const risk = assessRisk(d);
+    expect(risk.category).toBe('very-high');
+    expect(risk.scoreEligible).toBe(false);
+    expect(risk.pendingCode).toBeNull();
+    expect(pendingReason(risk)).toBeNull();
+    expect(risk.notices.join(' ')).not.toMatch(/Completa duración|Completa la duración|SCORE2-Diabetes/);
+    expect(calculateTarget('very-high', d.baseline, d.baseline).absoluteTarget).toBe(55);
+    expect(assessRisk({ ...d, secondary: false }).pendingCode).toBe('incomplete-diabetes');
+  });
+
+  it('ECVA conserva el aviso renal de DM2/ERC y no solicita datos redundantes', () => {
+    const risk = assessRisk(dm({
+      secondary: true, ckd: true, egfr: 42, diabetesDuration: null, diabetesRiskFactors: null,
+    }));
+    expect(risk.category).toBe('very-high');
+    expect(risk.notices).toContainEqual(expect.stringContaining('daño grave de órgano'));
+    expect(risk.notices.join(' ')).not.toMatch(/Completa duración|SCORE2-Diabetes/);
+  });
+
   it('D23/X06: FGe estable 44 en ERC confirmada y DM2 da riesgo muy alto, objetivo <55 y consideración farmacológica en LDL 68', () => {
     const d = dm({ age: 66, diabetesDuration: 14, ckd: true, egfr: 44, diabetesRiskFactors: 1, baseline: 68 });
     const risk = assessRisk(d);
