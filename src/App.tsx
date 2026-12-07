@@ -121,7 +121,7 @@ export default function App() {
     check('el LDL basal', data.baseline, 0.1, 1000);
     if (data.onTreatment) check('el LDL actual', data.current, 0.1, 1000);
     if (data.ckd) check('el filtrado glomerular', data.egfr, 0.1, 200);
-    if (data.diabetes !== 'no') { check('la duración de diabetes', data.diabetesDuration, 0, data.age || 110); check('los factores mayores', data.diabetesRiskFactors, 0, 5, true); }
+    if (!data.secondary && data.diabetes !== 'no') { check('la duración de diabetes', data.diabetesDuration, 0, data.age || 110); check('los factores mayores', data.diabetesRiskFactors, 0, 5, true); }
     if (assessed.scoreEligible && data.scoreMode === 'calc') {
       check('el colesterol total', data.totalChol, ...SCORE2_LIMITS.totalChol); check('el HDL-c', data.hdl, ...SCORE2_LIMITS.hdl); check('la PA sistólica', data.sbp, ...SCORE2_LIMITS.sbp, true); check('la PA diastólica', data.dbp, ...SCORE2_LIMITS.dbp, true);
       if (data.dbp !== null && data.sbp !== null && data.dbp >= data.sbp) list.push('Revisa la PA diastólica: debe ser menor que la sistólica.');
