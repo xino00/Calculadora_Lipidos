@@ -72,6 +72,8 @@ export type PendingCode =
 export interface RiskResult {
   category: RiskCategory | null;
   original: RiskCategory | null;
+  /** Documented minimum when an incomplete case has no final category or LDL target. */
+  provisionalMinimum?: RiskCategory;
   reasons: string[];
   notices: string[];
   scoreEligible: boolean;

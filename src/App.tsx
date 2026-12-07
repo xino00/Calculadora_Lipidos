@@ -77,7 +77,14 @@ export default function App() {
     const riskChanged = (Object.keys(patch) as Array<keyof ClinicalInput>).some(k => RISK_CHANGED_KEYS.has(k));
     setData(old => {
       const next = { ...old, ...(riskChanged ? { reclassified: '' as const, reclassificationReason: '' } : {}), ...patch };
-      const hadCalcSevere = old.scoreMode === 'calc' && (
+      // A change from historical treated context must not repurpose old SCORE2 data as a current profile.
+      if (old.onTreatment && patch.onTreatment === false) {
+        Object.assign(next, { score: null, scoreConfirmed: false, historicalScoreModel: null });
+        if (old.scorePretreatment) {
+          Object.assign(next, { sex: null, smoker: null, sbp: null, dbp: null, totalChol: null, hdl: null });
+        }
+      }
+      const hadCalcSevere = old.scoreMode === 'calc' && !old.onTreatment && (
         (old.sbp !== null && Number.isFinite(old.sbp) && old.sbp >= 180 && old.sbp <= SCORE2_LIMITS.sbp[1]) ||
         (old.dbp !== null && Number.isFinite(old.dbp) && old.dbp >= 110 && old.dbp <= SCORE2_LIMITS.dbp[1]) ||
         (old.totalChol !== null && Number.isFinite(old.totalChol) && old.totalChol > 310 && old.totalChol <= SCORE2_LIMITS.totalChol[1])
@@ -89,6 +96,9 @@ export default function App() {
       }
       return next;
     });
+    if (['age', 'onTreatment', 'therapy', 'tolerance', 'hiv', 'creatinineClearance', 'pregnancy', 'lactation', 'activeLiver', 'dialysis'].some(key => key in patch)) {
+      setNote(n => ({ ...n, rosuvastatin40Verified: false, simvastatin40BempedoicVerified: false, tarVerifiedStatin: null }));
+    }
     if ('tolerance' in patch && patch.tolerance === 'none') {
       setNote(n => ({ ...n, statin: null }));
       setRegimen(r => (r && !selectedRegimen('none', r) ? null : r));
@@ -98,6 +108,7 @@ export default function App() {
       setNote(n => ({ ...n, statin: null, eze: false, ba: false, pcsk9: null }));
     }
     setCopyStatus('');
+    setNoteStatus('');
   };
 
   const assessed = assessRisk(data);
@@ -110,7 +121,7 @@ export default function App() {
     check('el LDL basal', data.baseline, 0.1, 1000);
     if (data.onTreatment) check('el LDL actual', data.current, 0.1, 1000);
     if (data.ckd) check('el filtrado glomerular', data.egfr, 0.1, 200);
-    if (data.diabetes !== 'no') { check('la duración de diabetes', data.diabetesDuration, 0, data.age || 110); check('los factores mayores', data.diabetesRiskFactors, 0, 5, true); }
+    if (!data.secondary && data.diabetes !== 'no') { check('la duración de diabetes', data.diabetesDuration, 0, data.age || 110); check('los factores mayores', data.diabetesRiskFactors, 0, 5, true); }
     if (assessed.scoreEligible && data.scoreMode === 'calc') {
       check('el colesterol total', data.totalChol, ...SCORE2_LIMITS.totalChol); check('el HDL-c', data.hdl, ...SCORE2_LIMITS.hdl); check('la PA sistólica', data.sbp, ...SCORE2_LIMITS.sbp, true); check('la PA diastólica', data.dbp, ...SCORE2_LIMITS.dbp, true);
       if (data.dbp !== null && data.sbp !== null && data.dbp >= data.sbp) list.push('Revisa la PA diastólica: debe ser menor que la sistólica.');
