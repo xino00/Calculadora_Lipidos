@@ -47,7 +47,7 @@ Ayuda a aplicar de forma ordenada y trazable las recomendaciones ESC/EAS 2025 du
 Otras fuentes:
 
 - **SCORE2 / SCORE2-OP:** se calculan con las ecuaciones publicadas por el [SCORE2 working group](https://doi.org/10.1093/eurheartj/ehab309) (40–69 años) y el [SCORE2-OP working group](https://doi.org/10.1093/eurheartj/ehab312) (70–89 años), con la recalibración de la región elegida (por defecto, riesgo bajo: España). También admite entrada manual del resultado de [HeartScore](https://www.heartscore.org/).
-- **Fichas técnicas de la AEMPS (CIMA)** de [ácido bempedoico (Nilemdo)](https://cima.aemps.es/cima/dochtml/ft/1201425002/FT_1201425002.html) y [atorvastatina](https://cima.aemps.es/cima/dochtml/ft/74072/FT_74072.html), para las notas de posología y precauciones. El catálogo añade rosuvastatina, simvastatina y ezetimiba (CIMA), alirocumab y evolocumab (EMA), y la clasificación de intensidad de estatinas de la [tabla 3 AHA/ACC 2018](https://pmc.ncbi.nlm.nih.gov/articles/PMC7403606/). Solo se toma de esta última la clasificación por dosis, sin cambiar los umbrales ESC/EAS.
+- **Fichas técnicas de la AEMPS (CIMA)** de [ácido bempedoico (Nilemdo)](https://cima.aemps.es/cima/dochtml/ft/1201425002/FT_1201425002.html) y [atorvastatina](https://cima.aemps.es/cima/dochtml/ft/74072/FT_74072.html), para las notas de posología y precauciones. El catálogo añade rosuvastatina, simvastatina, pitavastatina, pravastatina y ezetimiba (CIMA), alirocumab y evolocumab (EMA), y la clasificación de intensidad de estatinas de la [tabla 3 AHA/ACC 2018](https://pmc.ncbi.nlm.nih.gov/articles/PMC7403606/). Solo se toma de esta última la clasificación por dosis, sin cambiar los umbrales ESC/EAS.
 
 ### Objetivos de LDL-c que aplica
 
@@ -68,7 +68,9 @@ La calculadora trabaja en mg/dL. Si se desconoce el LDL-c basal, no da por cumpl
 - **SCORE2 calculado:** colesterol total y HDL-c en mg/dL se convierten a mmol/L con el factor 38,67; la categoría de riesgo se evalúa sobre el valor continuo y el resultado se muestra con 1 decimal (o 2 decimales si redondear cruzaría un corte 2/10/20 %). Con PA sistólica ≥180 mmHg o colesterol total >310 mg/dL, la categoría es al menos alta (tabla 3).
 - **Diabetes:** aplica los criterios de la tabla 3; no implementa SCORE2-Diabetes y pide valoración específica en los casos que la tabla no cubre. Los factores mayores se marcan uno a uno (edad avanzada, hipertensión arterial, dislipidemia, tabaquismo, obesidad) o con «Ninguno»; sin marcar nada se considera no valorado. La guía no fija un umbral para la edad avanzada (*older age*): queda a criterio del profesional.
 - **Nomograma de combinaciones:** aplica la reducción media de cada combinación (figura 2) al LDL-c basal sin tratamiento. No suma porcentajes de fármacos individuales ni los aplica sobre el LDL-c ya tratado. Ninguna combinación aparece seleccionada por defecto.
-- **Nota para la historia:** cada principio activo, dosis y vía que se puede elegir procede del catálogo contrastado (lo comprueban las pruebas automáticas). La aplicación no elige la dosis: la nota recoge solo lo que marca el profesional y muestra los avisos de ficha técnica que correspondan (rosuvastatina 40 mg, ácido bempedoico).
+- **Factores aislados muy elevados** (CT >310 mg/dL, PA ≥180/110 mmHg) y **LDL-c basal ≥190 mg/dL**: al menos riesgo alto, sin impedir que SCORE2 eleve a muy alto.
+- **Seguridad farmacológica:** con el FGe introducido no se ofrece rosuvastatina si es <30 ni rosuvastatina 40 mg si es <60 (ficha técnica). Simvastatina con VIH, simvastatina 40 mg con ácido bempedoico y ácido bempedoico con antecedente de gota generan avisos que pasan a la nota, sin bloquear el fármaco. En diálisis aplica ESC/EAS 2019: no iniciar estatina sin ECVA y considerar mantener el tratamiento previo.
+- **Nota para la historia:** cada principio activo, dosis y vía que se puede elegir procede del catálogo contrastado (lo comprueban las pruebas automáticas). La aplicación no elige la dosis: la nota recoge solo lo que marca el profesional y muestra los avisos de ficha técnica que correspondan.
 
 El detalle de cada regla, con su tabla o figura de origen, está en [docs/clinical-method.md](docs/clinical-method.md).
 
@@ -89,8 +91,8 @@ La intensidad de una estatina se concreta por principio activo **y dosis**. Las 
 ## Qué no hace
 
 - No calcula SCORE2-Diabetes ni usa SCORE2 en personas con diabetes, ERC o hipercolesterolemia familiar.
-- No elige dosis por el profesional ni comprueba todas las contraindicaciones e interacciones: la nota solo recoge lo que se marca.
-- No propone tratamiento farmacológico en embarazo o lactancia, hepatopatía activa o diálisis.
+- No elige dosis por el profesional ni comprueba todas las contraindicaciones e interacciones: solo las que puede detectar con los datos introducidos (FGe, VIH, intolerancia, ácido bempedoico). La nota solo recoge lo que se marca.
+- No propone tratamiento farmacológico en embarazo o lactancia ni en hepatopatía activa. En diálisis no propone fármacos nuevos: indica no iniciar estatina sin ECVA y considerar mantener el tratamiento previo.
 - No cubre pediatría, hipertrigliceridemia, criterios de financiación del SNS ni la valoración completa de la ERC.
 - No convierte la Lp(a) entre mg/dL y nmol/L ni eleva la categoría de riesgo automáticamente por modificadores; la reclasificación es una decisión del profesional.
 - No incorpora automáticamente guías posteriores a 2025.
@@ -101,7 +103,7 @@ Todo se procesa en el navegador y se mantiene solo en memoria: sin servidor, sin
 
 ## Validación
 
-222 pruebas automatizadas con casos sintéticos comprueban los valores límite de cada regla: cálculo de SCORE2/SCORE2-OP frente a los ejemplos de los artículos originales y calculadoras de referencia, cortes de SCORE2, edades, filtrado glomerular, criterios de diabetes, VIH y cardiotoxicidad, LDL-c basal ≥190, reducción ≥50 %, umbrales de Lp(a), combinaciones de fármacos, situaciones especiales (embarazo, lactancia, hepatopatía activa, diálisis), exclusión de estatinas por intolerancia completa, ausencia de selección automática y la nota para la historia (cada principio activo, dosis y vía contrastados con el catálogo, bloqueo en situaciones especiales, borrador ante combinaciones incompletas, texto generado y avisos de ficha técnica). Verifican que las reglas están implementadas como se describen; **no son una validación clínica**.
+330 pruebas automatizadas con casos sintéticos comprueban los valores límite de cada regla: cálculo de SCORE2/SCORE2-OP frente a los ejemplos de los artículos originales y calculadoras de referencia, cortes de SCORE2, edades, filtrado glomerular, criterios de diabetes, VIH y cardiotoxicidad, LDL-c basal ≥190, reducción ≥50 %, umbrales de Lp(a), combinaciones de fármacos, situaciones especiales (embarazo, lactancia, hepatopatía activa, diálisis), exclusión de estatinas por intolerancia completa, ausencia de selección automática y la nota para la historia (cada principio activo, dosis y vía contrastados con el catálogo, bloqueo en situaciones especiales, borrador ante combinaciones incompletas, texto generado y avisos de ficha técnica). La [auditoría del 02/12/2026](docs/audit-2026-12.md) añadió contraindicaciones renales, interacciones con VIH y ácido bempedoico, diálisis, PA diastólica, factores aislados frente a SCORE2, respuesta observada, Lp(a) muy elevada y formato en los umbrales. Verifican que las reglas están implementadas como se describen; **no son una validación clínica**.
 
 Antes de usarla en la práctica asistencial se necesita una revisión independiente con casos reales representativos, el contraste con las calculadoras oficiales y, si se integra en un centro, su aprobación institucional. Más detalle en [docs/validation.md](docs/validation.md).
 
@@ -121,7 +123,7 @@ npm run preview  # sirve dist/ en local
 
 ```text
 src/
-  clinical/       Reglas clínicas como funciones puras: riesgo, LDL-c, Lp(a), umbrales, escenarios y nota
+  clinical/       Reglas clínicas como funciones puras: riesgo, LDL-c, Lp(a), umbrales, escenarios, seguridad farmacológica y nota
   components/     Pasos de la consulta, nomograma, selector de pauta y nota
   tests/          Casos clínicos sintéticos y pruebas de valores límite
   App.tsx         Estado efímero y navegación entre los cinco pasos
@@ -129,9 +131,12 @@ src/
 .github/workflows/
   ci.yml          Instalación, pruebas y compilación en cada cambio de main y cada pull request
   pages.yml       Publicación en GitHub Pages, con las mismas pruebas
+public/
+  sw.js           Service worker de red primero: solo archivos estáticos, nunca datos clínicos
 docs/
   clinical-method.md   Fuentes y decisiones de implementación
   validation.md        Alcance de las comprobaciones y revisión pendiente
+  audit-2026-12.md     Auditoría clínico-técnica del 02/12/2026: matriz de hallazgos
 ```
 
 `dist/` es una web estática portable: `base: './'` usa rutas relativas y funciona en cualquier subcarpeta o hosting estático.
@@ -142,7 +147,7 @@ Cada cambio en `main` ejecuta `pages.yml`: instala, pasa las pruebas, compila y 
 
 Requiere que [Settings → Pages](https://github.com/xino00/Calculadora_Lipidos/settings/pages) tenga *Source: GitHub Actions* (ya configurado; la app móvil de GitHub no muestra este ajuste, hay que usar el navegador).
 
-La web puede añadirse a la pantalla de inicio del móvil; no funciona sin conexión (no hay service worker).
+La web puede añadirse a la pantalla de inicio del móvil y funciona sin conexión tras la primera visita: un *service worker* guarda solo los archivos estáticos (nunca datos clínicos) y, con conexión, siempre descarga primero la versión vigente para no aplicar reglas antiguas.
 
 El repositorio es público: no subir claves ni datos de pacientes al código, issues o pull requests.
 
@@ -150,7 +155,7 @@ El repositorio es público: no subir claves ni datos de pacientes al código, is
 
 La calculadora contiene reglas y cálculos propios basados en las guías citadas, con enlaces a las fuentes. Implementa las ecuaciones publicadas de SCORE2 y SCORE2-OP citando los artículos originales. No distribuye PDFs, tablas o figuras originales ni logos. La guía y su material pertenecen a sus titulares; consultar sus condiciones de reutilización antes de una distribución institucional o comercial.
 
-Revisión de reglas ESC/EAS: 21/10/2026. Catálogo de principios activos y dosis: 11/11/2026; trazabilidad en [docs/clinical-method.md](docs/clinical-method.md#catálogo-farmacológico-de-referencia).
+Revisión de reglas ESC/EAS: 21/10/2026. Catálogo de principios activos y dosis: 02/12/2026 (evolocumab, 11/11/2026); trazabilidad en [docs/clinical-method.md](docs/clinical-method.md#catálogo-farmacológico-de-referencia).
 
 ## Licencia
 

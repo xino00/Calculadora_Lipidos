@@ -1,7 +1,7 @@
 import type { RiskCategory } from './types';
 import { validLdl } from './targets';
 export type TreatmentIndication = { level: 'recommended' | 'consider' | 'individualize' | 'lifestyle' | 'unknown'; title: string; detail: string; strength: string };
-export type ThresholdContext = { age?: number | null; hiv?: boolean; cardiotoxicity?: boolean };
+export type ThresholdContext = { age?: number | null; hiv?: boolean; cardiotoxicity?: boolean; onTreatment?: boolean };
 export function treatmentThreshold(
   category: RiskCategory | null,
   baseline: number | null,
@@ -18,6 +18,16 @@ export function treatmentThreshold(
     };
   }
   if (!category || !validLdl(baseline)) {
+    // Already treated and the untreated baseline is unknown: the start-of-treatment matrix cannot be applied,
+    // and the decision is whether the current LDL-c meets the goal, not whether to start.
+    if (extra?.onTreatment && category) {
+      return {
+        level: 'individualize',
+        title: 'Ya recibe tratamiento: ajustar según el objetivo',
+        detail: 'Sin LDL-c basal no se aplica la tabla de inicio. La decisión depende del LDL-c actual frente al objetivo de su categoría de riesgo; no implica retirar un tratamiento eficaz.',
+        strength: 'ESC/EAS · figura 1',
+      };
+    }
     if (extra?.cardiotoxicity) {
       return {
         level: 'consider',

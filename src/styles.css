@@ -365,6 +365,9 @@ summary > span { margin-left: auto; font-size: 15px; font-weight: 500; font-stre
 .chip:hover { background: color-mix(in srgb, var(--g, var(--ink)) 10%, var(--field)); }
 .chip[aria-pressed="true"], .chip[aria-pressed="true"]:hover { background: var(--g, var(--ink)); color: var(--paper); }
 .chip[aria-pressed="true"] small { color: var(--paper); }
+.chip.blocked, .chip.blocked:hover { border-style: dashed; background: var(--field); color: var(--text-2); cursor: not-allowed; }
+.chip.blocked small, .chip.blocked[aria-pressed="true"] small { color: var(--hi-ink); }
+.chip.blocked[aria-pressed="true"] { background: var(--hi); color: var(--hi-ink); cursor: pointer; }
 .factor-field { grid-column: 1 / -1; }
 
 /* ---------- Note for the clinical record ---------- */
@@ -444,10 +447,16 @@ tr:last-child td { border-bottom: 0; }
 .lpa-result.elevated { border-left-style: double; border-left-width: 7px; }
 .lpa-result h3 { margin: 2px 0 4px; font-size: 22px; }
 .lpa-result p { max-width: 72ch; font-size: 16.5px; }
-.lpa-scale { display: grid; grid-template-columns: repeat(3, 1fr); max-width: 620px; border: 1.5px solid var(--ink); background: var(--field); }
+.lpa-scale { display: grid; grid-template-columns: repeat(4, 1fr); max-width: 620px; border: 1.5px solid var(--ink); background: var(--field); }
 .lpa-scale > div { padding: 10px 12px; }
 .lpa-scale > div + div { border-left: 1.5px solid var(--ink); }
-.lpa-scale > div:nth-child(3) { background: var(--hi); color: var(--hi-ink); }
+.lpa-scale > div:nth-child(n+3) { background: var(--hi); color: var(--hi-ink); }
+.lpa-scale > div:nth-child(4) { font-weight: 700; }
+@media (max-width: 560px) {
+  .lpa-scale { grid-template-columns: repeat(2, 1fr); }
+  .lpa-scale > div:nth-child(3) { border-left: 0; }
+  .lpa-scale > div:nth-child(n+3) { border-top: 1.5px solid var(--ink); }
+}
 .lpa-scale span { display: block; font-size: 14px; color: inherit; opacity: .8; }
 .lpa-scale strong { display: block; margin-top: 2px; font-size: 24px; font-weight: 800; font-stretch: var(--narrow); font-variant-numeric: tabular-nums; color: inherit; }
 .lpa-scale small { font-size: 14px; font-weight: 400; }

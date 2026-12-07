@@ -66,7 +66,7 @@ describe('Nota para la historia: texto', () => {
     expect(note).toContain('Comentario: revisar adherencia');
   });
   it('avisos de ficha técnica: rosuvastatina 40 mg y ácido bempedoico', () => {
-    expect(noteCautions({ ...EMPTY_NOTE, statin: 'rosuva-40' }, 'full')[0]).toMatch(/^40 mg/);
+    expect(noteCautions({ ...EMPTY_NOTE, statin: 'rosuva-40' }, { tolerance: 'full', creatinineClearance: 90 })[0]).toMatch(/^40 mg/);
     expect(noteCautions({ ...EMPTY_NOTE, ba: true }, 'full')[0]).toMatch(/simvastatina/);
     expect(noteCautions({ ...EMPTY_NOTE, statin: 'rosuva-40' }, 'none')).toEqual([]);
   });
@@ -85,7 +85,10 @@ describe('Nota para la historia: texto', () => {
       expect(chosenDrugs(choices, d)).toEqual([]);
       const note = buildNote(d, risk, target, choices);
       expect(note).toContain('Situación especial:');
-      expect(note).toContain('Plan: requiere valoración individual y revisión de fichas técnicas antes de pautar hipolipemiantes.');
+      // Dialysis with previous therapy follows ESC/EAS 2019 (continue, IIa C); the rest stay generic.
+      expect(note).toContain(key === 'dialysis'
+        ? 'Plan: considerar mantener el tratamiento hipolipemiante previo (diálisis; ESC/EAS 2019, IIa C).'
+        : 'Plan: requiere valoración individual y revisión de fichas técnicas antes de pautar hipolipemiantes.');
       expect(note).not.toContain('atorvastatina');
       expect(note).not.toContain('bempedoico');
       expect(note).not.toContain('Control:');
@@ -98,12 +101,13 @@ describe('Nota para la historia: texto', () => {
     const note = buildNote(example, risk, target, partial, false, 'high-eze');
     expect(note).toContain('Plan (borrador incompleto): falta concretar estatina de alta intensidad; seleccionado: ezetimiba 10 mg/24 h v.o.');
   });
-  it('E17: avisos contextuales de rosuvastatina con FGe <30/<60 y simvastatina 40 mg + bempedoico', () => {
-    const ckd24 = { tolerance: 'full' as const, ckd: true, egfr: 24 };
+  it('E17: avisos contextuales de rosuvastatina con aclaramiento <30/<60 y simvastatina 40 mg + bempedoico', () => {
+    const ckd24 = { tolerance: 'full' as const, ckd: true, egfr: 24, creatinineClearance: 24 };
     expect(noteCautions({ ...EMPTY_NOTE, statin: 'rosuva-10' }, ckd24).some(t => t.includes('<30 mL/min'))).toBe(true);
-    const ckd52 = { tolerance: 'full' as const, ckd: true, egfr: 52 };
-    expect(noteCautions({ ...EMPTY_NOTE, statin: 'rosuva-40' }, ckd52)[0]).toContain('Atención renal');
-    expect(noteCautions({ ...EMPTY_NOTE, statin: 'simva-40', ba: true }, 'full').some(t => t.includes('Interacción simvastatina 40 mg'))).toBe(true);
+    const ckd52 = { tolerance: 'full' as const, ckd: true, egfr: 52, creatinineClearance: 52 };
+    // The 40 mg block uses clearance, not indexed eGFR.
+    expect(noteCautions({ ...EMPTY_NOTE, statin: 'rosuva-40' }, ckd52)[0]).toMatch(/^Rosuvastatina 40 mg contraindicada/);
+    expect(noteCautions({ ...EMPTY_NOTE, statin: 'simva-40', ba: true }, 'full').some(t => t.startsWith('Simvastatina 40 mg + ácido bempedoico'))).toBe(true);
   });
   it('E21 y E22: control automático según acción y caso vacío sin plan definitivo', () => {
     const metPatient = { ...example, current: 50 };

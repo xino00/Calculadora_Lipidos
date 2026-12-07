@@ -36,8 +36,12 @@ export function formatForThreshold(
     minimumFractionDigits: maxDecimals > baseDecimals ? maxDecimals : 0,
   }).format(adjusted);
 }
+/** «1.200» or «1,200» may be a thousands separator (1200) or a decimal (1,2). No field here needs 3 decimals, so it is rejected. */
+export function isAmbiguousThousands(text: string): boolean {
+  return /^[1-9]\d{0,2}[.,]\d{3}$/.test(text.trim());
+}
 export function parseNumber(text: string): number | null {
   if (!text.trim()) return null;
-  if (!/^\d+(?:[.,]\d+)?$/.test(text.trim())) return NaN;
+  if (!/^\d+(?:[.,]\d+)?$/.test(text.trim()) || isAmbiguousThousands(text)) return NaN;
   return Number(text.trim().replace(',', '.'));
 }
