@@ -83,6 +83,7 @@ export function LdlNomogram({ data: d, risk, target, selected, onSelect: setSele
       : <><p className="caption">Pulsa una combinación para elegir sus fármacos y dosis. Ninguna está seleccionada por defecto.</p>{chosenDrugs(choices, d).length > 0 && <RxSummary choices={choices} data={d}/>}</>}
 
     {regimens.length > 0 && <>
+      {d.tolerance === 'partial' && <Notice tone="warning">Intolerancia parcial a estatinas: las combinaciones con «Est alta» asumen estatina de alta intensidad (≈50 %). Si solo tolera una dosis menor, el descenso real será inferior al representado.</Notice>}
       {(() => { const warning = observedResponse(d)?.warning; return warning ? <Notice tone="warning">{warning}</Notice> : null; })()}
       <Notice>Estimaciones desde el <strong>LDL basal sin tratamiento</strong>: promedios de combinaciones de la figura 2. No se suman porcentajes, no predicen la respuesta a un principio activo o dosis concretos y no son descensos adicionales sobre el LDL actual.</Notice>
       <p className="caption">Respuesta individual variable. «Alcanzaría» describe solo el cálculo; no equivale a indicación, financiación ni eficacia confirmada para este paciente.</p>

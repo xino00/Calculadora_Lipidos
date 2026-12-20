@@ -6,7 +6,8 @@ import type { InputProps } from './RiskAssessment';
 import type { RiskResult } from '../clinical/types';
 import { Check, Icon, Notice, NumberField, Source } from './ui';
 export function LipidInputs({ data: d, update, risk }: InputProps & { risk: RiskResult }) {
-  const nonHdl = d.totalChol !== null && d.hdl !== null && Number.isFinite(d.totalChol) && Number.isFinite(d.hdl) && d.hdl < d.totalChol ? d.totalChol - d.hdl : null;
+  const scoreCalcActive = risk.scoreEligible && d.scoreMode === 'calc' && (!d.onTreatment || d.scorePretreatment);
+  const nonHdl = scoreCalcActive && d.totalChol !== null && d.hdl !== null && Number.isFinite(d.totalChol) && Number.isFinite(d.hdl) && d.hdl < d.totalChol ? d.totalChol - d.hdl : null;
   const discordantLdl = validLdl(d.baseline) && nonHdl !== null && d.baseline > nonHdl;
   return <><section className="card"><div className="section-heading"><div className="icon-box"><Icon name="drop"/></div><div><h2>Perfil de LDL-c</h2><p>El basal y el actual responden a preguntas distintas.</p></div></div>
     <Check checked={d.onTreatment} onChange={onTreatment => update({ onTreatment, current: null, scorePretreatment: false, therapy: 'unknown' })} label="Actualmente recibe tratamiento hipolipemiante"/>
@@ -15,6 +16,7 @@ export function LipidInputs({ data: d, update, risk }: InputProps & { risk: Risk
       label={d.scoreMode === 'calc' ? 'Colesterol total y HDL-c del paso 1 previos al tratamiento' : 'SCORE2 del paso 1: resultado histórico previo al tratamiento'}
       detail="Necesario para calcular el riesgo con SCORE2: no se calcula con lípidos bajo tratamiento."/></div>}
     {validLdl(d.baseline) && d.baseline >= 190 && <Notice tone="warning">LDL basal ≥190 mg/dL implica al menos riesgo alto. Valorar hipercolesterolemia familiar y causas secundarias.</Notice>}
+    {!(validLdl(d.baseline) && d.baseline >= 190) && d.onTreatment && validLdl(d.current) && d.current >= 190 && <Notice tone="warning">LDL actual ≥190 mg/dL bajo tratamiento implica basal ≥190 mg/dL (al menos riesgo alto). Revisar adherencia, hipercolesterolemia familiar y causas secundarias.</Notice>}
     {discordantLdl && <Notice tone="warning">Discordancia lipídica: el LDL-c basal ({format(d.baseline)} mg/dL) supera el colesterol no-HDL ({format(nonHdl)} mg/dL) calculado del paso 1. Si proceden de la misma extracción, revisa unidades, método analítico o interferencias; si son de fechas distintas, interprétalos por separado.</Notice>}
     {(() => { const warning = observedResponse(d)?.warning; return warning ? <Notice tone="warning">{warning}</Notice> : null; })()}
     {d.secondary && d.recurrentOrPolyvascular && <Check checked={d.consider40} onChange={consider40 => update({ consider40 })} label="Valorar objetivo <40 mg/dL" detail="Opción clase IIb para recurrencia con estatina máxima o enfermedad polivascular. No es el objetivo obligatorio de toda prevención secundaria."/>}
