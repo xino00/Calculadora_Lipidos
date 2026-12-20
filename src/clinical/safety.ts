@@ -45,6 +45,7 @@ function rxInitiationRestriction(id: string | null, d: Partial<SafetyData>, c: R
   if (!id || (c.action !== 'start' && d.onTreatment !== false)) return null;
   const clearance = enteredClearance(d);
   const egfr = enteredEgfr(d);
+  const modOrSevRenal = clearance !== null ? clearance < 60 : egfr !== null && egfr < 60;
   const pending = (text: string): RxRestriction => ({ level: 'unverified', text });
   if (id === 'rosuva-40') return pending('No se incluye rosuvastatina 40 mg como dosis de inicio. La ficha técnica la reserva para escalado desde 20 mg en condiciones específicas y con seguimiento.');
   if ((id === 'rosuva-10' || id === 'rosuva-20') && clearance !== null && clearance >= 30 && clearance < 60) {
@@ -53,7 +54,7 @@ function rxInitiationRestriction(id: string | null, d: Partial<SafetyData>, c: R
   if ((id === 'rosuva-10' || id === 'rosuva-20') && typeof d.age === 'number' && d.age > 70) {
     return pending('En mayores de 70 años, si se inicia rosuvastatina se recomiendan 5 mg según ficha técnica.');
   }
-  if (id === 'prava-40' && egfr !== null && egfr < 60) {
+  if (id === 'prava-40' && modOrSevRenal) {
     return pending('En insuficiencia renal moderada o grave la ficha técnica recomienda iniciar con 10 mg/día; no se incluye pravastatina 40 mg como dosis de inicio.');
   }
   if (id === 'simva-40' && c.ba) {
@@ -111,6 +112,8 @@ export function rxAlerts(c: { statin: string | null; ba: boolean } & RxContext, 
   const egfr = enteredEgfr(d);
   const statin = d.tolerance === 'none' ? null : c.statin;
   const clearance = enteredClearance(d);
+  const severeRenal = clearance !== null ? clearance < 30 : egfr !== null && egfr < 30;
+  const modOrSevRenal = clearance !== null ? clearance < 60 : egfr !== null && egfr < 60;
   const blocked = rxRestriction(statin, d, c);
   if (statin && blocked) {
     const note = blocked.level === 'contraindicated'
@@ -133,10 +136,11 @@ export function rxAlerts(c: { statin: string | null; ba: boolean } & RxContext, 
     const caution = 'Con aclaramiento de creatinina <30 mL/min, considerar cuidadosamente las dosis de simvastatina >10 mg/día y administrarlas con precaución (ficha técnica, 4.2).';
     list.push({ level: 'caution', text: `${lead} ${caution}`, note: `${lead} ${caution}` });
   }
-  if (usable === 'pitava-4' && egfr !== null && egfr < 30) {
-    list.push({ level: 'caution', text: 'Pitavastatina 4 mg no recomendada en insuficiencia renal grave (ficha técnica, 4.2).' });
+  if (usable === 'pitava-4' && severeRenal) {
+    const text = 'Pitavastatina 4 mg no recomendada en insuficiencia renal grave (ficha técnica, 4.2).';
+    list.push({ level: 'caution', text, note: text });
   }
-  if (usable?.startsWith('prava-') && egfr !== null && egfr < 60) {
+  if (usable?.startsWith('prava-') && modOrSevRenal) {
     const text = 'Pravastatina con insuficiencia renal moderada o grave: la ficha técnica recomienda iniciar con 10 mg/día y ajustar según respuesta (4.2).';
     list.push({ level: 'caution', text, note: text });
   }
@@ -172,8 +176,9 @@ export function rxAlerts(c: { statin: string | null; ba: boolean } & RxContext, 
       note: 'Ácido bempedoico con antecedente de gota/hiperuricemia: vigilar ácido úrico; suspender si hiperuricemia con síntomas de gota.',
     });
   }
-  if (c.ba && egfr !== null && egfr < 30) {
-    list.push({ level: 'caution', text: 'Ácido bempedoico con FGe <30 o diálisis: datos limitados; puede justificarse vigilancia adicional de reacciones adversas (ficha técnica, 4.2).' });
+  if (c.ba && severeRenal) {
+    const text = 'Ácido bempedoico con FGe/aclaramiento <30 o diálisis: datos limitados; puede justificarse vigilancia adicional de reacciones adversas (ficha técnica, 4.2).';
+    list.push({ level: 'caution', text, note: 'Ácido bempedoico en insuficiencia renal grave (<30): datos limitados; valorar vigilancia adicional (ficha técnica, 4.2).' });
   }
   if (usable && d.tolerance === 'partial' && ['atorva-40', 'atorva-80', 'rosuva-20', 'rosuva-40'].includes(usable)) {
     list.push({ level: 'caution', text: 'Intolerancia parcial: confirmar que esta dosis de alta intensidad es la tolerada; si no, mantener la dosis tolerada y completar el descenso con terapia no estatínica.' });

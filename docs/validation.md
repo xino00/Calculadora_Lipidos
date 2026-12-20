@@ -2,7 +2,9 @@
 
 Estado: comprobación técnica y revisión de reglas; **no validación clínica externa ni prospectiva**.
 
-Comprobación tras la auditoría clínico-técnica del 02/12/2026: **330 pruebas automatizadas superadas** y compilación TypeScript/Vite correcta (`clinical.test.ts`: 199, `audit-2026-12.test.ts`: 108, `note.test.ts`: 14, `medication-options.test.ts`: 9). Se conservan las pruebas anteriores; cuatro aserciones se actualizaron porque fijaban el comportamiento corregido (factor aislado y LDL ≥190 ya no excluyen SCORE2; rosuvastatina 40 mg con FGe <60 pasa de aviso a contraindicación; diálisis con tratamiento previo tiene plan específico). Las 101 pruebas iniciales de la auditoría se ejecutaron también contra el código anterior: 48 fallaban, lo que confirma que detectan los defectos corregidos. Detalle de hallazgos en [audit-2026-12.md](audit-2026-12.md).
+Comprobación tras la revisión clínica del 20/12/2026: **383 pruebas automatizadas superadas** y compilación TypeScript/Vite correcta (`clinical.test.ts`: 199, `audit-2026-12.test.ts`: 112, `safety-followup.test.ts`: 15, `note.test.ts`: 14, `risk-followup.test.ts`: 13, `treatment-followup.test.ts`: 11, `clinical-review-2026-12.test.ts`: 10, `medication-options.test.ts`: 9).
+
+Comprobación previa tras la auditoría clínico-técnica del 02/12/2026: **330 pruebas automatizadas superadas** y compilación TypeScript/Vite correcta (`clinical.test.ts`: 199, `audit-2026-12.test.ts`: 108, `note.test.ts`: 14, `medication-options.test.ts`: 9). Se conservan las pruebas anteriores; cuatro aserciones se actualizaron porque fijaban el comportamiento corregido (factor aislado y LDL ≥190 ya no excluyen SCORE2; rosuvastatina 40 mg con FGe <60 pasa de aviso a contraindicación; diálisis con tratamiento previo tiene plan específico). Las 101 pruebas iniciales de la auditoría se ejecutaron también contra el código anterior: 48 fallaban, lo que confirma que detectan los defectos corregidos. Detalle de hallazgos en [audit-2026-12.md](audit-2026-12.md).
 
 ## Comprobación de interfaz
 
@@ -35,6 +37,7 @@ Ejecutar `npm test`. Las pruebas usan casos sintéticos. Cubren:
 - Entrada numérica con coma decimal y rechazo de notaciones ambiguas, incluido el separador de miles («1.200»).
 - Auditoría 02/12/2026: contraindicaciones renales de rosuvastatina en los límites 30 y 60; simvastatina con VIH y con ácido bempedoico; pitavastatina y pravastatina; diálisis (iniciar frente a mantener); PA diastólica 109/110; factor aislado como suelo con SCORE2 ≥20 %; objetivo conjunto con basal 110 y reducción exacta del 50 % con decimales; respuesta observada menor que la esperada o LDL actual mayor que el basal; SCA sin tratamiento previo con basal 100/110; hueco de diabetes de la tabla 3; Lp(a) 180/430; SCORE2 manual 1,996/9,996/19,996 %; control al cambiar a «mantener»; aviso de cortes por edad; copia al portapapeles con y sin Clipboard API.
 - Presentación de opciones: filtros de intolerancia en todos los componentes, selección incompatible sin sustitución automática, catálogo vacío con bloqueos o datos pendientes, y consulta educativa con objetivo cumplido o indicación de hábitos.
+- Revisión clínica 20/12/2026: LDL actual ≥190 mg/dL bajo tratamiento con basal desconocido; HF aislada con diabetes, factor aislado grave o ERC; recordatorio de albuminuria en ERC 30–59; avisos de HDL-c >90 mg/dL, predictores fuera de rango y redondeo limítrofe de HeartScore; coherencia de aclaramiento de creatinina en pitavastatina 4 mg, pravastatina y ácido bempedoico con traslado de avisos renales graves a la nota.
 
 ## Qué queda fuera de estas pruebas
 

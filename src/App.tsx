@@ -25,6 +25,18 @@ const ORDER: Screen[] = ['risk', 'ldl', 'results', 'treatment', 'note'];
 const LABEL: Record<Screen, string> = { risk: 'Riesgo', ldl: 'LDL y tratamiento', results: 'Resultado', treatment: 'Pauta', note: 'Nota' };
 const TITLE: Record<Screen, string> = { risk: 'Riesgo cardiovascular', ldl: 'LDL-c y tratamiento actual', results: 'Resultado', treatment: 'Elegir pauta', note: 'Nota para la historia' };
 const isData = (s: Screen) => s === 'risk' || s === 'ldl';
+const THERAPY_SUMMARY_LABEL: Record<ClinicalInput['therapy'], string> = {
+  unknown: 'pauta por revisar',
+  statin: 'estatina',
+  'statin-eze': 'estatina + ezetimiba',
+  'statin-eze-pcsk9': 'estatina + ezetimiba + alirocumab/evolocumab',
+  other: 'otra pauta / combinación',
+};
+const TOLERANCE_SUMMARY_LABEL: Record<ClinicalInput['tolerance'], string> = {
+  full: 'toleradas / sin intolerancia conocida',
+  partial: 'intolerancia parcial',
+  none: 'intolerancia completa confirmada',
+};
 const RISK_CHANGED_KEYS = new Set<keyof ClinicalInput>([
   'age', 'secondary', 'diabetes', 'diabetesDuration', 'diabetesRiskFactors', 'organDamage', 'earlyType1',
   'ckd', 'egfr', 'familial', 'imaging', 'severeRiskFactor', 'baseline', 'score', 'region', 'scoreMode',
@@ -146,9 +158,13 @@ export default function App() {
     ...risk.reasons,
     risk.score !== null ? `${risk.model}: ${format(risk.score, 2)} %. Región: ${REGION_LABEL[data.region]}. ${data.scoreMode === 'calc' ? `Calculado en la aplicación: ${data.sex === 'male' ? 'varón' : 'mujer'}, tabaquismo actual ${data.smoker ? 'sí' : 'no'}, PAS ${format(data.sbp, 0)} mmHg${data.dbp !== null ? `, PAD ${format(data.dbp, 0)} mmHg` : ''}, CT ${format(data.totalChol)} mg/dL, HDL-c ${format(data.hdl)} mg/dL${data.onTreatment ? ' (lípidos previos al tratamiento)' : ''}.` : `Resultado externo${data.onTreatment ? ', previo al tratamiento' : ''}.`}` : '',
     hasSpecialBlock(data) ? `Situaciones especiales activas: ${specialLabels.join(', ')} (algoritmo farmacológico suspendido).` : '',
+    data.secondary && data.acuteCoronary ? 'Situación aguda: síndrome coronario agudo (SCA) actual (valorar intensificación durante el ingreso).' : '',
     data.hiv ? 'Infección por VIH documentada.' : '',
     data.gout ? 'Antecedente de gota o hiperuricemia.' : '',
     data.cardiotoxicity ? 'Alto riesgo de cardiotoxicidad por quimioterapia documentado.' : '',
+    (data.onTreatment || data.tolerance !== 'full')
+      ? `Tratamiento previo: ${data.onTreatment ? THERAPY_SUMMARY_LABEL[data.therapy] : 'ninguno'}; tolerancia a estatinas: ${TOLERANCE_SUMMARY_LABEL[data.tolerance]}.`
+      : '',
     `LDL basal: ${validLdl(data.baseline) ? `${format(data.baseline)} mg/dL` : '—'}. LDL actual: ${currentLdl !== null ? `${currentLdlFmt} mg/dL` : '—'}.`,
     target ? `Objetivo: <${target.absoluteTarget} mg/dL${target.needs50 ? ' y reducción ≥50 % desde el basal' : ''}${target.absoluteTarget === 40 ? ' (opcional, IIb)' : ''}.` : '',
     target ? `Estado: ${target.overall === 'met' ? 'objetivo completo alcanzado' : target.overall === 'not-met' ? 'objetivo no alcanzado' : 'objetivo sin verificar'}. ${target.baselineUnknown ? 'Basal desconocido: el criterio ≥50 % no puede comprobarse.' : ''}` : '',

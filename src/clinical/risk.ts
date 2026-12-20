@@ -55,10 +55,22 @@ export function assessRisk(i: ClinicalInput): RiskResult {
   if (i.secondary) add('very-high', 'Enfermedad cardiovascular aterosclerótica clínica.');
   if (i.imaging) add('very-high', 'Aterosclerosis inequívoca en imagen según tabla 3 (incluye CAC marcadamente elevado).');
   if (i.familial === 'plus') add('very-high', 'Hipercolesterolemia familiar y otro factor mayor de riesgo.');
-  if (i.familial === 'isolated') add('high', 'Hipercolesterolemia familiar sin otros factores mayores.');
+  if (i.familial === 'isolated') {
+    if (i.diabetes !== 'no' || i.severeRiskFactor) {
+      add('very-high', 'Hipercolesterolemia familiar con otro factor mayor presente (diabetes o factor aislado muy elevado).');
+      result.notices.push('Se marcó HF «sin otros factores mayores», pero coexiste diabetes o un factor aislado muy elevado; según la tabla 3 (HF con otro factor mayor), corresponde riesgo muy alto.');
+    } else {
+      add('high', 'Hipercolesterolemia familiar sin otros factores mayores.');
+      if (i.ckd && i.egfr !== null && Number.isFinite(i.egfr) && i.egfr >= 30 && i.egfr < 60) {
+        result.notices.push('Se marcó HF «sin otros factores mayores», pero coexiste ERC confirmada: comprueba si existe otro factor mayor de riesgo (en cuyo caso corresponde riesgo muy alto).');
+      }
+    }
+  }
   // Inclusive boundary chosen from table 4 footnote (table 3 prints >190).
   const baseline190 = validLdl(i.baseline) && i.baseline >= 190;
+  const treatedLdl190 = !baseline190 && i.onTreatment && validLdl(i.current) && i.current >= 190;
   if (baseline190) add('high', 'LDL-c basal ≥190 mg/dL: al menos riesgo alto (tabla 4, nota a).');
+  if (treatedLdl190) add('high', 'LDL-c actual ≥190 mg/dL bajo tratamiento: implica basal ≥190 mg/dL, al menos riesgo alto (tabla 4, nota a).');
   let incomplete = false;
   let diabetesFloorPending = false;
   if (i.ckd) {
@@ -66,7 +78,10 @@ export function assessRisk(i: ClinicalInput): RiskResult {
       result.notices.push('Falta un FG válido en la ERC conocida. La categoría puede estar infraestimada.'); incomplete = true;
       setPending('incomplete-ckd', 'risk');
     } else if (i.egfr < 30) add('very-high', 'ERC confirmada con FG <30 mL/min/1,73 m².');
-    else if (i.egfr < 60) add('high', 'ERC confirmada con FG de 30 a <60 mL/min/1,73 m².');
+    else if (i.egfr < 60) {
+      add('high', 'ERC confirmada con FG de 30 a <60 mL/min/1,73 m².');
+      result.notices.push('En ERC con FG 30–59, valora también la albuminuria (uACR >300 mg/g orienta a riesgo muy alto en guías renales y de prevención).');
+    }
     else {
       result.notices.push('ERC con FG ≥60: esta tabla no asigna una categoría por FG. Valora albuminuria y la guía específica de ERC; no uses SCORE2 general.');
       setPending('judgement-ckd60', 'risk', true);
@@ -113,7 +128,7 @@ export function assessRisk(i: ClinicalInput): RiskResult {
   // Conditions with their own pathway exclude SCORE2. A markedly elevated single factor or LDL-c ≥190 only sets a
   // floor («at least high», table 3 and table 4 note a): SCORE2 still applies and may raise the category to very high.
   const excludesScore = i.secondary || i.imaging || i.ckd || i.diabetes !== 'no' || i.familial !== 'no';
-  const hasCondition = excludesScore || i.severeRiskFactor || baseline190;
+  const hasCondition = excludesScore || i.severeRiskFactor || baseline190 || treatedLdl190;
   const historicalManual = i.scoreMode === 'manual' && i.onTreatment && i.scorePretreatment && i.historicalScoreModel !== null;
   result.scoreEligible = !excludesScore && (result.model !== null || historicalManual);
   // An objectively documented single factor is a floor, not another SCORE2 estimate.
@@ -138,6 +153,15 @@ export function assessRisk(i: ClinicalInput): RiskResult {
         result.scoreExact = exact;
         result.score = displayScore2(exact);
         add(classifyScore(exact), `${result.model} calculado: ${format(result.score, 2)} % (región ${REGION_LABEL[i.region]})${i.onTreatment ? ', con lípidos previos al tratamiento' : ''}.`);
+        if (i.hdl! > 90) {
+          result.notices.push('HDL-c >90 mg/dL: el modelo SCORE2 aplica un efecto protector lineal, pero valores muy altos de HDL-c pueden infraestimar el riesgo real (relación en U).');
+        }
+        if (i.sbp! < 100 || i.sbp! >= 180 || i.totalChol! < 116 || i.totalChol! > 310 || i.hdl! < 20) {
+          result.notices.push('Algún predictor de SCORE2 está fuera del rango habitual de las tablas (PAS 100–179 mmHg, CT 116–310 mg/dL, HDL-c ≥20 mg/dL): interpreta el porcentaje con cautela.');
+        }
+        if ((exact >= 1.5 && exact < 2) || (exact >= 9.5 && exact < 10) || (exact >= 19.5 && exact < 20)) {
+          result.notices.push('SCORE2 en zona limítrofe respecto al redondeo entero de HeartScore: contrasta el valor y valora el contexto global.');
+        }
         if (i.onTreatment) {
           result.notices.push('Cálculo con lípidos previos al tratamiento: asegúrate de que edad, PA sistólica y tabaquismo correspondan a esa misma valoración previa; si han pasado años, usa el resultado histórico en entrada manual.');
         }
